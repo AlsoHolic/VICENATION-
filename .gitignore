@@ -1,0 +1,22 @@
+# Godot 4+ cache and local metadata
+.godot/
+.godot
+
+# Exported builds and packages
+builds/
+*.apk
+*.aab
+*.pck
+*.x86_64
+*.arm64
+*.exe
+
+# Imported cache metadata
+*.import
+*.translation
+
+# OS / editor temporary files
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

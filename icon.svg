@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#131e28"/>
+      <stop offset="100%" stop-color="#090e13"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f2c478"/>
+      <stop offset="55%" stop-color="#e0a458"/>
+      <stop offset="100%" stop-color="#d96b52"/>
+    </linearGradient>
+    <linearGradient id="bay" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#224a58"/>
+      <stop offset="55%" stop-color="#17323f"/>
+      <stop offset="100%" stop-color="#0d1e28"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0a458"/>
+      <stop offset="50%" stop-color="#4ba3a6"/>
+      <stop offset="100%" stop-color="#e0a458"/>
+    </linearGradient>
+    <clipPath id="badgeClip">
+      <rect x="6" y="6" width="116" height="116" rx="26" ry="26"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer obsidian badge -->
+  <rect x="4" y="4" width="120" height="120" rx="28" ry="28" fill="url(#bg)" stroke="url(#rim)" stroke-width="3"/>
+
+  <g clip-path="url(#badgeClip)">
+    <!-- Subtle upper stars / coastal night glint -->
+    <circle cx="24" cy="24" r="1.3" fill="#f4efe6" opacity="0.65"/>
+    <circle cx="102" cy="22" r="1.5" fill="#f4efe6" opacity="0.75"/>
+    <circle cx="91" cy="31" r="1.0" fill="#4ba3a6" opacity="0.8"/>
+
+    <!-- Warm sunset disc -->
+    <circle cx="64" cy="60" r="36" fill="url(#sun)"/>
+
+    <!-- Sunset horizontal slice cutouts -->
+    <rect x="24" y="63" width="80" height="2.4" fill="#0d151d"/>
+    <rect x="24" y="69.5" width="80" height="3.2" fill="#0d151d"/>
+    <rect x="24" y="76.5" width="80" height="4.0" fill="#0d151d"/>
+
+    <!-- Stylized Solara Bay skyline silhouette -->
+    <path d="M18 84 L18 65 L26 65 L26 57 L34 57 L34 84 Z" fill="#0c1218"/>
+    <path d="M36 84 L36 46 L42 40 L48 46 L48 84 Z" fill="#0c1218"/>
+    <path d="M51 84 L51 35 L58 29 L65 35 L65 84 Z" fill="#0c1218"/>
+    <path d="M68 84 L68 51 L78 51 L78 84 Z" fill="#0c1218"/>
+
+    <!-- Tower spire & glowing amber/teal windows -->
+    <rect x="57.2" y="21" width="1.6" height="9" fill="#e0a458"/>
+    <rect x="54" y="40" width="2.2" height="5" fill="#4ba3a6" opacity="0.9"/>
+    <rect x="60" y="40" width="2.2" height="5" fill="#4ba3a6" opacity="0.9"/>
+    <rect x="54" y="49" width="2.2" height="5" fill="#e0a458" opacity="0.85"/>
+    <rect x="60" y="49" width="2.2" height="5" fill="#e0a458" opacity="0.85"/>
+    <rect x="39" y="51" width="2" height="4" fill="#f4efe6" opacity="0.7"/>
+    <rect x="43" y="51" width="2" height="4" fill="#f4efe6" opacity="0.7"/>
+
+    <!-- Right-side tropical palm tree silhouette -->
+    <path d="M90 85 Q92 67 98 52 L101 53 Q96 68 95 85 Z" fill="#0c1218"/>
+    <path d="M99 53 Q88 45 77 49 Q88 50 97 55 Z" fill="#0c1218"/>
+    <path d="M99 52 Q92 40 83 38 Q92 43 98 53 Z" fill="#0c1218"/>
+    <path d="M100 52 Q107 40 116 44 Q108 46 101 54 Z" fill="#0c1218"/>
+    <path d="M100 53 Q111 49 118 57 Q109 55 100 56 Z" fill="#0c1218"/>
+    <path d="M99 54 Q106 58 110 67 Q103 60 98 56 Z" fill="#0c1218"/>
+
+    <!-- Bay water & coastal surf -->
+    <rect x="6" y="83" width="116" height="39" fill="url(#bay)"/>
+    <line x1="6" y1="83.5" x2="122" y2="83.5" stroke="#4ba3a6" stroke-width="2.2"/>
+    <path d="M12 91 Q34 87 56 91 T100 91 T120 90" fill="none" stroke="#4ba3a6" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M18 99 Q42 95 66 99 T112 98" fill="none" stroke="#f4efe6" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>
+    <path d="M28 107 Q52 103 76 107 T108 106" fill="none" stroke="#e0a458" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>
+
+    <!-- Geometric VN crest emblem accent at bottom center -->
+    <path d="M47 109 L56 118 L64 109 L72 118 L81 109" fill="none" stroke="#f4efe6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+  </g>
+</svg>

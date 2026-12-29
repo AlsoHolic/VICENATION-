@@ -1,0 +1,69 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/world/environment_ctrl.gd" id="2_env"]
+[ext_resource type="Script" path="res://scripts/world/chunk_streamer.gd" id="3_chunk"]
+[ext_resource type="Script" path="res://scripts/world/city_terrain.gd" id="4_terrain"]
+[ext_resource type="Script" path="res://scripts/world/building_factory.gd" id="5_bldg"]
+[ext_resource type="Script" path="res://scripts/world/interiors.gd" id="6_int"]
+[ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="7_player"]
+[ext_resource type="Script" path="res://scripts/combat/projectile_pool.gd" id="8_proj"]
+[ext_resource type="Script" path="res://scripts/world/traffic_manager.gd" id="9_traffic"]
+[ext_resource type="Script" path="res://scripts/npc/npc_manager.gd" id="10_npc"]
+[ext_resource type="Script" path="res://scripts/systems/wanted_system.gd" id="11_wanted"]
+[ext_resource type="Script" path="res://scripts/systems/shop_system.gd" id="12_shop"]
+[ext_resource type="Script" path="res://scripts/systems/mission_manager.gd" id="13_mission"]
+[ext_resource type="Script" path="res://scripts/systems/job_manager.gd" id="14_job"]
+[ext_resource type="Script" path="res://scripts/systems/radio_system.gd" id="15_radio"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="MenuCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.891, 0.454, 0, -0.454, 0.891, 60, 42, 95)
+current = true
+fov = 62.0
+far = 1100.0
+
+[node name="EnvironmentController" type="Node3D" parent="."]
+script = ExtResource("2_env")
+
+[node name="ChunkStreamer" type="Node3D" parent="."]
+script = ExtResource("3_chunk")
+
+[node name="CityTerrain" type="Node3D" parent="."]
+script = ExtResource("4_terrain")
+
+[node name="BuildingFactory" type="Node3D" parent="."]
+script = ExtResource("5_bldg")
+
+[node name="InteriorsManager" type="Node3D" parent="."]
+script = ExtResource("6_int")
+
+[node name="StarterVehicles" type="Node3D" parent="."]
+
+[node name="Player" parent="." instance=ExtResource("7_player")]
+
+[node name="ProjectilePool" type="Node3D" parent="."]
+script = ExtResource("8_proj")
+
+[node name="TrafficManager" type="Node3D" parent="."]
+script = ExtResource("9_traffic")
+
+[node name="NpcManager" type="Node3D" parent="."]
+script = ExtResource("10_npc")
+
+[node name="WantedSystem" type="Node" parent="."]
+script = ExtResource("11_wanted")
+
+[node name="ShopSystem" type="Node" parent="."]
+script = ExtResource("12_shop")
+
+[node name="MissionManager" type="Node3D" parent="."]
+script = ExtResource("13_mission")
+
+[node name="JobManager" type="Node3D" parent="."]
+script = ExtResource("14_job")
+
+[node name="RadioSystem" type="Node" parent="."]
+script = ExtResource("15_radio")

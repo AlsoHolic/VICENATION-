@@ -1,0 +1,94 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android SDK Build-Tools 36.1.0
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMGR" ]; then
+            echo "sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          yes | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --sdk_root="$SDK_ROOT" "build-tools;36.1.0" "platforms;android-36"
+
+      - name: Cache Godot 4.8 & Export Templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot4
+            ~/.local/share/godot/export_templates/4.8.stable
+          key: godot-4.8-stable-android
+
+      - name: Install Godot 4.8 & Export Templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot4 ~/.local/share/godot/export_templates/4.8.stable
+          curl -fsSL -o /tmp/godot4/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -oq /tmp/godot4/godot.zip -d /tmp/godot4
+          chmod +x /tmp/godot4/Godot_v4.8-stable_linux.x86_64
+          curl -fsSL -o /tmp/godot4/templates.tpz https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz
+          unzip -oq -j /tmp/godot4/templates.tpz -d ~/.local/share/godot/export_templates/4.8.stable
+          rm -f /tmp/godot4/godot.zip /tmp/godot4/templates.tpz
+
+      - name: Generate Debug Keystore & Configure Android Export
+        run: |
+          mkdir -p ~/.android ~/.config/godot builds
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          printf '%s\n' \
+            '[gd_resource type="EditorSettings" format=3]' \
+            '' \
+            '[resource]' \
+            "export/android/android_sdk_path = \"$SDK_ROOT\"" \
+            "export/android/java_sdk_path = \"$JAVA_HOME\"" \
+            "export/android/debug_keystore = \"$HOME/.android/debug.keystore\"" \
+            'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_pass = "android"' \
+            > ~/.config/godot/editor_settings-4.8.tres
+          sed -i "s|/home/antigravity/.android/debug.keystore|$HOME/.android/debug.keystore|g" export_presets.cfg
+
+      - name: Run Automated Headless Tests
+        run: |
+          /tmp/godot4/Godot_v4.8-stable_linux.x86_64 --headless --path . --editor --quit || true
+          /tmp/godot4/Godot_v4.8-stable_linux.x86_64 --headless --path . res://tests/TestRunner.tscn
+
+      - name: Export & Verify Android APK
+        run: |
+          mkdir -p builds
+          /tmp/godot4/Godot_v4.8-stable_linux.x86_64 --headless --path . --export-debug "Android" builds/vice_nation.apk
+          ls -lh builds/vice_nation.apk
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          "$SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose builds/vice_nation.apk
+
+      - name: Upload Downloadable APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vice-nation-android-apk
+          path: builds/vice_nation.apk
+          retention-days: 30

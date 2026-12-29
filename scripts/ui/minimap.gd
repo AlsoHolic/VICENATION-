@@ -1,0 +1,393 @@
+class_name MinimapWidget
+extends Control
+
+## Live custom-drawn Solara Bay radar minimap (168x168 rounded dark glass panel).
+## Renders terrain coastline, swamp, Outer Cay, road grid, bridges, shops,
+## mission/job beacons, police blips, GPS waypoint line, and player heading.
+
+signal tapped()
+
+const MAP_SIZE: Vector2 = Vector2(168.0, 168.0)
+const TEX_RES: int = 256
+
+const COL_BG := Color(0.047, 0.071, 0.094, 0.88)
+const COL_BORDER := Color(0.957, 0.937, 0.902, 0.24)
+const COL_IVORY := Color(0.957, 0.937, 0.902, 0.96)
+const COL_AMBER := Color(0.878, 0.643, 0.345, 1.0)
+const COL_CORAL := Color(0.851, 0.420, 0.322, 1.0)
+const COL_TEAL := Color(0.294, 0.639, 0.651, 1.0)
+
+static var _cached_map_tex: ImageTexture = null
+
+var _clip_panel: Panel
+var _radar_canvas: Control
+var _view_radius_m: float = 220.0
+var _pulse_time: float = 0.0
+var _press_pos: Vector2 = Vector2.ZERO
+var _pressing: bool = false
+
+
+static func get_world_map_texture() -> ImageTexture:
+	if _cached_map_tex != null:
+		return _cached_map_tex
+
+	var img := Image.create(TEX_RES, TEX_RES, false, Image.FORMAT_RGBA8)
+	var half := CityData.WORLD_HALF
+	var span := CityData.WORLD_SIZE
+
+	var col_deep_sea := Color("#0e2534")
+	var col_shallow := Color("#1f5a66")
+	var col_surf := Color("#367d82")
+	var col_sand := Color("#c6a772")
+	var col_swamp_water := Color("#1d3228")
+	var col_swamp_mud := Color("#2c3f2c")
+	var col_grass := Color("#355638")
+	var col_urban := Color("#1b232c")
+	var col_island := Color("#426948")
+
+	for py in range(TEX_RES):
+		var wz := -half + (float(py) + 0.5) / float(TEX_RES) * span
+		for px in range(TEX_RES):
+			var wx := -half + (float(px) + 0.5) / float(TEX_RES) * span
+			var h := CityData.get_ground_height(wx, wz)
+			var is_swamp := wx < -335.0 and wz > 315.0
+			var c: Color
+
+			if CityData.is_water_channel(wx, wz):
+				if is_swamp:
+					c = col_swamp_water
+				else:
+					var depth := clampf((CityData.WATER_Y - h) / 2.8, 0.0, 1.0)
+					c = col_shallow.lerp(col_deep_sea, depth)
+					if h > CityData.WATER_Y - 0.35:
+						c = c.lerp(col_surf, 0.55)
+			elif is_swamp:
+				c = col_swamp_mud
+			elif wx > 315.0 or (wz > 618.0 and h < 0.45):
+				c = col_sand
+			elif wz > 618.0 and wx >= -245.0 and wx <= 345.0:
+				c = col_island
+			elif wx < -140.0 and wz < -140.0:
+				c = col_grass
+			else:
+				c = col_urban
+
+			img.set_pixel(px, py, c)
+
+	_cached_map_tex = ImageTexture.create_from_image(img)
+	return _cached_map_tex
+
+
+func _ready() -> void:
+	add_to_group("hud_interactive")
+	custom_minimum_size = MAP_SIZE
+	size = MAP_SIZE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	tooltip_text = "Tap or press [M] to open Solara Bay Map"
+
+	_clip_panel = Panel.new()
+	_clip_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_clip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_clip_panel.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+
+	var panel_sb := StyleBoxFlat.new()
+	panel_sb.bg_color = COL_BG
+	panel_sb.set_corner_radius_all(16)
+	panel_sb.anti_aliasing = true
+	_clip_panel.add_theme_stylebox_override("panel", panel_sb)
+	add_child(_clip_panel)
+
+	_radar_canvas = Control.new()
+	_radar_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_radar_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_canvas.draw.connect(_draw_radar)
+	_clip_panel.add_child(_radar_canvas)
+
+	get_world_map_texture()
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_pulse_time += delta
+	var target_r := 285.0 if GameState.in_vehicle else 210.0
+	_view_radius_m = lerpf(_view_radius_m, target_r, clampf(delta * 4.5, 0.0, 1.0))
+	_radar_canvas.queue_redraw()
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_pressing = true
+				_press_pos = mb.position
+			elif _pressing:
+				_pressing = false
+				if mb.position.distance_to(_press_pos) < 16.0:
+					tapped.emit()
+					accept_event()
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_pressing = true
+			_press_pos = st.position
+		elif _pressing:
+			_pressing = false
+			if st.position.distance_to(_press_pos) < 20.0:
+				tapped.emit()
+				accept_event()
+
+
+func _get_player_pos_2d() -> Vector2:
+	var p := GameState.player_pos
+	if is_instance_valid(GameState.player_ref):
+		p = GameState.player_ref.global_position
+	return Vector2(p.x, p.z)
+
+
+func _get_player_forward_2d() -> Vector2:
+	var node: Node3D = null
+	if GameState.in_vehicle and is_instance_valid(GameState.current_vehicle) and GameState.current_vehicle is Node3D:
+		node = GameState.current_vehicle as Node3D
+	elif is_instance_valid(GameState.player_ref):
+		node = GameState.player_ref
+	if node != null:
+		var fwd := -node.global_transform.basis.z
+		var f2 := Vector2(fwd.x, fwd.z)
+		if f2.length_squared() > 0.0001:
+			return f2.normalized()
+	var yaw := GameState.player_yaw
+	return Vector2(-sin(yaw), -cos(yaw)).normalized()
+
+
+func _world_to_radar(wx: float, wz: float, center_w: Vector2, px_per_m: float, half_ui: Vector2) -> Vector2:
+	return Vector2(
+		half_ui.x + (wx - center_w.x) * px_per_m,
+		half_ui.y + (wz - center_w.y) * px_per_m
+	)
+
+
+func _extract_target_2d(info: Dictionary) -> Dictionary:
+	if info.is_empty():
+		return {"valid": false, "pos": Vector2.ZERO}
+	if info.has("active") and not bool(info["active"]):
+		return {"valid": false, "pos": Vector2.ZERO}
+	for key in ["marker", "target_pos", "marker_pos", "pos", "target"]:
+		if info.has(key):
+			var v: Variant = info[key]
+			if v is Vector3:
+				var v3 := v as Vector3
+				if v3 != Vector3.ZERO or bool(info.get("has_target", false)):
+					return {"valid": true, "pos": Vector2(v3.x, v3.z)}
+			elif v is Vector2:
+				var v2 := v as Vector2
+				return {"valid": true, "pos": v2}
+	if info.has("x") and info.has("z"):
+		return {"valid": true, "pos": Vector2(float(info["x"]), float(info["z"]))}
+	return {"valid": false, "pos": Vector2.ZERO}
+
+
+func _draw_radar() -> void:
+	var sz := _radar_canvas.size
+	if sz.x <= 4.0 or sz.y <= 4.0:
+		sz = MAP_SIZE
+	var half_ui := sz * 0.5
+	var px_per_m := (sz.x * 0.5) / _view_radius_m
+	var p2 := _get_player_pos_2d()
+
+	# 1. Baked Solara Bay coastline, beach, swamp & Outer Cay texture
+	var tex := get_world_map_texture()
+	if tex != null:
+		var tl := _world_to_radar(-CityData.WORLD_HALF, -CityData.WORLD_HALF, p2, px_per_m, half_ui)
+		var br := _world_to_radar(CityData.WORLD_HALF, CityData.WORLD_HALF, p2, px_per_m, half_ui)
+		_radar_canvas.draw_texture_rect(tex, Rect2(tl, br - tl), false)
+
+	# 2. Road grid (CityData.ROAD_XS & ROAD_ZS)
+	var road_w := maxf(3.2, CityData.ROAD_WIDTH * px_per_m)
+	var col_road := Color("#333d4a")
+	var col_curb := Color("#4d5a69")
+	var col_line := Color(0.91, 0.71, 0.28, 0.45)
+
+	for rx in CityData.ROAD_XS:
+		var a := _world_to_radar(rx, -540.0, p2, px_per_m, half_ui)
+		var b := _world_to_radar(rx, 496.0, p2, px_per_m, half_ui)
+		_radar_canvas.draw_line(a, b, col_curb, road_w + 1.6)
+		_radar_canvas.draw_line(a, b, col_road, road_w)
+		_radar_canvas.draw_line(a, b, col_line, 0.9)
+
+	for rz in CityData.ROAD_ZS:
+		var a := _world_to_radar(-540.0, rz, p2, px_per_m, half_ui)
+		var b := _world_to_radar(296.0, rz, p2, px_per_m, half_ui)
+		_radar_canvas.draw_line(a, b, col_curb, road_w + 1.6)
+		_radar_canvas.draw_line(a, b, col_road, road_w)
+		_radar_canvas.draw_line(a, b, col_line, 0.9)
+
+	# 3. Harbor Bridges (x=80 and x=-120, z=480..680)
+	var col_bridge := Color("#667c8c")
+	for bx in [-120.0, 80.0]:
+		var ba := _world_to_radar(bx, 480.0, p2, px_per_m, half_ui)
+		var bb := _world_to_radar(bx, 680.0, p2, px_per_m, half_ui)
+		_radar_canvas.draw_line(ba, bb, Color("#d4b47a"), road_w + 2.2)
+		_radar_canvas.draw_line(ba, bb, col_bridge, road_w * 0.9)
+
+	# 4. Sunset Boardwalk & Bayview Marina wooden docks
+	var col_wood := Color("#8c6443")
+	var bw_tl := _world_to_radar(342.0, 100.0, p2, px_per_m, half_ui)
+	var bw_br := _world_to_radar(360.0, 340.0, p2, px_per_m, half_ui)
+	_radar_canvas.draw_rect(Rect2(bw_tl, bw_br - bw_tl), col_wood)
+
+	for mx in [205.0, 240.0, 275.0, 305.0]:
+		var ma := _world_to_radar(mx, 496.0, p2, px_per_m, half_ui)
+		var mb := _world_to_radar(mx, 545.0, p2, px_per_m, half_ui)
+		_radar_canvas.draw_line(ma, mb, col_wood, maxf(2.0, 4.0 * px_per_m))
+
+	# 5. Shop icons
+	var font := get_theme_default_font()
+	for shop in CityData.SHOPS:
+		var sp := _world_to_radar(float(shop["x"]), float(shop["z"]), p2, px_per_m, half_ui)
+		if sp.x < -12.0 or sp.x > sz.x + 12.0 or sp.y < -12.0 or sp.y > sz.y + 12.0:
+			continue
+		var scol: Color = shop["color"]
+		_radar_canvas.draw_circle(sp, 5.2, Color(0.04, 0.06, 0.08, 0.9))
+		_radar_canvas.draw_circle(sp, 4.0, scol)
+		if font != null:
+			var glyph := _shop_glyph(String(shop["id"]))
+			var gsz := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 8)
+			_radar_canvas.draw_string(font, Vector2(sp.x - gsz.x * 0.5, sp.y + 3.0), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#0c1218"))
+
+	# 6. Custom GPS Waypoint line & marker
+	if GameState.has_custom_waypoint:
+		var wp2 := Vector2(GameState.custom_waypoint.x, GameState.custom_waypoint.z)
+		var wp_ui := _world_to_radar(wp2.x, wp2.y, p2, px_per_m, half_ui)
+		_draw_dashed_line(_radar_canvas, half_ui, wp_ui, Color(0.294, 0.639, 0.651, 0.88), 2.2, 6.0, 4.0)
+		_draw_beacon(_radar_canvas, wp_ui, sz, COL_TEAL, false)
+
+	# 7. Active Job beacon
+	var job_t := _extract_target_2d(GameState.active_job_info)
+	if bool(job_t["valid"]):
+		var jp: Vector2 = job_t["pos"]
+		var j_ui := _world_to_radar(jp.x, jp.y, p2, px_per_m, half_ui)
+		_draw_beacon(_radar_canvas, j_ui, sz, COL_TEAL, true)
+
+	# 8. Active Mission beacon
+	var mis_t := _extract_target_2d(GameState.active_mission_info)
+	if bool(mis_t["valid"]):
+		var mp: Vector2 = mis_t["pos"]
+		var m_ui := _world_to_radar(mp.x, mp.y, p2, px_per_m, half_ui)
+		_draw_beacon(_radar_canvas, m_ui, sz, COL_AMBER, true)
+
+	# 9. Police blips when wanted
+	if GameState.wanted_stars > 0:
+		var flash_red := int(Time.get_ticks_msec() / 220) % 2 == 0
+		var cop_col := Color("#ef4444") if flash_red else Color("#3b82f6")
+		for cpos in GameState.police_positions:
+			var cp := _world_to_radar(cpos.x, cpos.z, p2, px_per_m, half_ui)
+			if cp.x >= 0.0 and cp.x <= sz.x and cp.y >= 0.0 and cp.y <= sz.y:
+				_radar_canvas.draw_circle(cp, 4.2, Color(1.0, 1.0, 1.0, 0.9))
+				_radar_canvas.draw_circle(cp, 2.9, cop_col)
+
+	# 10. Player heading triangle & subtle view cone
+	var fwd := _get_player_forward_2d()
+	var perp := Vector2(-fwd.y, fwd.x)
+	var cone_a := half_ui + (fwd * 24.0 + perp * 12.0)
+	var cone_b := half_ui + (fwd * 24.0 - perp * 12.0)
+	_radar_canvas.draw_colored_polygon(PackedVector2Array([half_ui, cone_a, cone_b]), Color(0.957, 0.937, 0.902, 0.14))
+
+	var tip := half_ui + fwd * 8.0
+	var left_v := half_ui - fwd * 5.0 + perp * 5.5
+	var right_v := half_ui - fwd * 5.0 - perp * 5.5
+	var back_v := half_ui - fwd * 2.5
+	_radar_canvas.draw_colored_polygon(PackedVector2Array([tip, left_v, back_v, right_v]), COL_IVORY)
+	_radar_canvas.draw_polyline(PackedVector2Array([tip, left_v, back_v, right_v, tip]), Color("#0c1218"), 1.6, true)
+
+
+func _draw_beacon(canvas: Control, pos: Vector2, sz: Vector2, col: Color, pulse: bool) -> void:
+	var pad := 10.0
+	var in_bounds := pos.x >= pad and pos.x <= sz.x - pad and pos.y >= pad and pos.y <= sz.y - pad
+	if in_bounds:
+		if pulse:
+			var pr := 5.5 + 3.5 * (0.5 + 0.5 * sin(_pulse_time * 5.0))
+			canvas.draw_arc(pos, pr, 0.0, TAU, 24, Color(col.r, col.g, col.b, 0.72), 1.6, true)
+		var d := 5.2
+		var pts := PackedVector2Array([
+			pos + Vector2(0.0, -d),
+			pos + Vector2(d, 0.0),
+			pos + Vector2(0.0, d),
+			pos + Vector2(-d, 0.0),
+		])
+		canvas.draw_colored_polygon(pts, col)
+		canvas.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color("#0c1218"), 1.3, true)
+	else:
+		# Edge chevron pointing toward off-radar objective
+		var center := sz * 0.5
+		var dir := (pos - center).normalized()
+		var edge_p := Vector2(
+			clampf(center.x + dir.x * (sz.x * 0.5 - 9.0), 9.0, sz.x - 9.0),
+			clampf(center.y + dir.y * (sz.y * 0.5 - 9.0), 9.0, sz.y - 9.0)
+		)
+		var perp := Vector2(-dir.y, dir.x)
+		var tri := PackedVector2Array([
+			edge_p + dir * 5.5,
+			edge_p - dir * 3.5 + perp * 4.5,
+			edge_p - dir * 3.5 - perp * 4.5,
+		])
+		canvas.draw_colored_polygon(tri, col)
+
+
+func _draw_dashed_line(canvas: Control, from_p: Vector2, to_p: Vector2, col: Color, width: float, dash: float, gap: float) -> void:
+	var diff := to_p - from_p
+	var dist := diff.length()
+	if dist < 1.0:
+		return
+	var dir := diff / dist
+	var step := dash + gap
+	var t := 0.0
+	var max_dist := minf(dist, 260.0)
+	while t < max_dist:
+		var t1 := minf(t + dash, max_dist)
+		canvas.draw_line(from_p + dir * t, from_p + dir * t1, col, width, true)
+		t += step
+
+
+func _shop_glyph(shop_id: String) -> String:
+	match shop_id:
+		"clothing": return "C"
+		"guns": return "W"
+		"food": return "F"
+		"barber": return "B"
+		"dealer": return "A"
+		"garage": return "G"
+		"market": return "M"
+		"safehouse": return "H"
+		_: return "S"
+
+
+func _draw() -> void:
+	var r := Rect2(Vector2.ZERO, size)
+	# Crisp rounded border over the clipped radar
+	var border_sb := StyleBoxFlat.new()
+	border_sb.bg_color = Color(0, 0, 0, 0)
+	border_sb.border_color = COL_CORAL if GameState.wanted_stars > 0 else COL_BORDER
+	border_sb.set_border_width_all(2 if GameState.wanted_stars > 0 else 1)
+	border_sb.set_corner_radius_all(16)
+	border_sb.anti_aliasing = true
+	draw_style_box(border_sb, r)
+
+	# North indicator badge at top-center
+	var font := get_theme_default_font()
+	if font != null:
+		var n_pos := Vector2(size.x * 0.5, 9.0)
+		draw_circle(n_pos, 7.5, Color(0.047, 0.071, 0.094, 0.92))
+		draw_arc(n_pos, 7.5, 0.0, TAU, 20, COL_AMBER, 1.0, true)
+		var nsz := font.get_string_size("N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
+		draw_string(font, Vector2(n_pos.x - nsz.x * 0.5, n_pos.y + 3.2), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, COL_AMBER)
+
+		# Small [M] hint bottom-right
+		var m_rect := Rect2(size.x - 24.0, size.y - 20.0, 20.0, 16.0)
+		var m_sb := StyleBoxFlat.new()
+		m_sb.bg_color = Color(0.047, 0.071, 0.094, 0.86)
+		m_sb.set_corner_radius_all(5)
+		draw_style_box(m_sb, m_rect)
+		draw_string(font, Vector2(m_rect.position.x + 5.0, m_rect.position.y + 11.5), "M", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, COL_IVORY)

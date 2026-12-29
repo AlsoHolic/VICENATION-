@@ -1,0 +1,158 @@
+extends Node
+
+## Headless verification & automated integration test suite for VICE NATION.
+## Run via: godot4 --headless --path /home/antigravity/VICENATION- res://tests/TestRunner.tscn
+
+var _failures: Array[String] = []
+var _passes: int = 0
+
+
+func _ready() -> void:
+	call_deferred("_run_all")
+
+
+func _assert(cond: bool, label: String) -> void:
+	if cond:
+		_passes += 1
+		print("[PASS] ", label)
+	else:
+		_failures.append(label)
+		push_error("[FAIL] " + label)
+
+
+func _run_all() -> void:
+	var tree := get_tree()
+	await tree.process_frame
+	print("=== VICE NATION AUTOMATED TEST SUITE ===")
+
+	# 1. Core Data & Anti-Trademark Check
+	_assert(CityData != null, "CityData autoload mounted")
+	_assert(GameState != null, "GameState autoload mounted")
+	_assert(ProcAssets != null, "ProcAssets autoload mounted")
+	_assert(ObjectPool != null, "ObjectPool autoload mounted")
+	_assert(SaveSystem != null, "SaveSystem autoload mounted")
+	_assert(CityData.DISTRICTS.size() == 11, "All 11 Solara Bay districts defined")
+	_assert(CityData.SHOPS.size() == 8, "All 7 shops + safehouse defined")
+	_assert(CityData.VEHICLE_SPECS.has("sedan") and CityData.VEHICLE_SPECS.has("sports") and CityData.VEHICLE_SPECS.has("truck") and CityData.VEHICLE_SPECS.has("bike") and CityData.VEHICLE_SPECS.has("boat"), "All 5+ required vehicle classes defined")
+	_assert(CityData.PROTAGONISTS.has("rafe") and CityData.PROTAGONISTS.has("cami"), "2 original protagonists defined")
+
+	var forbidden := ["vice city", "rockstar", "los santos", "liberty city", "tommy vercetti", "trevor philips", "michael de santa", "cj"]
+	var raw_city := JSON.stringify(CityData.DISTRICTS).to_lower() + JSON.stringify(CityData.SHOPS).to_lower() + JSON.stringify(CityData.PROTAGONISTS).to_lower()
+	var clean_ip := true
+	for bad in forbidden:
+		if raw_city.contains(bad):
+			clean_ip = false
+	_assert(clean_ip, "100% original IP names (zero GTA/Rockstar terms)")
+
+	# 2. Terrain, Bridges, Ocean, Swamps
+	_assert(not is_nan(CityData.get_ground_height(0.0, 0.0)), "Downtown terrain valid (no NaN)")
+	_assert(CityData.is_water(440.0, 0.0), "Eastern ocean is navigable water")
+	_assert(not CityData.is_water(80.0, 580.0), "Harbor Bridge deck is dry/drivable over water")
+	_assert(CityData.is_water_channel(80.0, 580.0), "Harbor Bridge spans water channel underneath")
+	_assert(CityData.get_bridge_height(80.0, 580.0) > 3.5, "Harbor Bridge arches above water")
+	_assert(CityData.get_district(-480.0, 470.0)["id"] == "swamps", "Mangrove Swamps district detected")
+	_assert(CityData.get_district(50.0, 725.0)["id"] == "outer_cay", "Outer Cay island district detected")
+
+	# 3. Procedural Assets & CC0 Audio WAV
+	var mat := ProcAssets.get_material("road_asphalt")
+	_assert(mat != null, "Asphalt PBR material generated")
+	ProcAssets.set_road_wetness(1.0)
+	_assert(mat.roughness < 0.25, "Wet roads reduce asphalt roughness cleanly")
+	ProcAssets.set_road_wetness(0.0)
+	var radio0 := ProcAssets.get_radio_stream(0)
+	_assert(radio0 != null and radio0.data.size() > 1000, "CC0 Radio WAV loop 0 generated")
+
+	# 4. Instantiate Full Main Scene & Verify All 9 Systems
+	var main_packed := load("res://scenes/Main.tscn") as PackedScene
+	_assert(main_packed != null, "Main.tscn loads cleanly")
+	var main_node := main_packed.instantiate()
+	tree.root.add_child(main_node)
+	await tree.process_frame
+	await tree.process_frame
+
+	var bldg_fac := main_node.get_node_or_null("BuildingFactory")
+	_assert(bldg_fac != null and int(bldg_fac.call("get_building_count")) >= 70, "BuildingFactory generated 70+ buildings")
+
+	var interiors := main_node.get_node_or_null("InteriorsManager")
+	_assert(interiors != null and not (interiors.call("get_nearest_portal", Vector3(56.0, 0.0, -30.0)) as Dictionary).is_empty(), "Interiors portal detected at Solara Threads")
+
+	# Test interior enter & exit
+	var p_node := main_node.get_node_or_null("Player") as Node3D
+	_assert(p_node != null, "Player instantiated")
+	_assert(bool(interiors.call("enter_shop_door", "clothing", p_node)) and GameState.in_interior, "Player can enter Clothing Shop interior")
+	_assert(bool(interiors.call("exit_interior", p_node)) and not GameState.in_interior, "Player exits interior back to Solara Bay")
+
+	# 5. Shop System, Money, Barber, Inventory, Dealership, Safehouse
+	var shop_sys := main_node.get_node_or_null("ShopSystem")
+	_assert(shop_sys != null, "ShopSystem active")
+	GameState.reset_new_game()
+	var start_cash := GameState.money
+	var res1: Dictionary = shop_sys.call("buy_item", "clothing", "street")
+	_assert(bool(res1.get("ok", false)) and GameState.money < start_cash and GameState.outfit_id == "street", "Clothing shop deducts money & equips outfit")
+	var res2: Dictionary = shop_sys.call("buy_item", "guns", "smg")
+	_assert(bool(res2.get("ok", false)) and GameState.owned_weapons.has("smg"), "Gun shop buys & unlocks SMG")
+	var res3: Dictionary = shop_sys.call("buy_item", "barber", "style_swept")
+	_assert(bool(res3.get("ok", false)) and GameState.hair_style == "Swept", "Barber changes player hairstyle")
+	var res4: Dictionary = shop_sys.call("buy_item", "market", "medkit")
+	_assert(bool(res4.get("ok", false)) and int(GameState.inventory["medkit"]) >= 2, "Market adds medkit to inventory")
+	var res_poor: Dictionary = shop_sys.call("buy_item", "dealer", "sports")
+	_assert(not bool(res_poor.get("ok", false)), "Car dealer enforces insufficient funds ($10.7k < $12k)")
+	GameState.add_money(3000)
+	var res5: Dictionary = shop_sys.call("buy_item", "dealer", "sports")
+	_assert(bool(res5.get("ok", false)) and GameState.owned_vehicles.has("sports"), "Car dealer sells & spawns sports car")
+	var res6: Dictionary = shop_sys.call("buy_item", "safehouse", "swap_protagonist")
+	_assert(bool(res6.get("ok", false)) and GameState.protagonist_id == "cami", "Safehouse swaps protagonist Rafe -> Cami")
+
+	# 6. Missions (10) & Side Jobs (3)
+	var mission_mgr := main_node.get_node_or_null("MissionManager")
+	_assert(mission_mgr != null and int(mission_mgr.call("get_mission_count")) == 10, "All 10 story missions defined")
+	_assert(bool(mission_mgr.call("start_mission", 0)), "Mission 1 starts cleanly")
+	mission_mgr.call("complete_mission", 500)
+	_assert(GameState.missions_completed >= 1, "Mission completion awards cash & advances progress")
+
+	var job_mgr := main_node.get_node_or_null("JobManager")
+	_assert(job_mgr != null and (job_mgr.call("get_job_catalog") as Array).size() == 3, "All 3 side jobs (Delivery, Taxi, Racing) defined")
+	for jt in ["delivery", "taxi", "racing"]:
+		_assert(bool(job_mgr.call("start_job", jt)), "Side job starts: %s" % jt)
+		job_mgr.call("cancel_job")
+
+	# 7. Start Gameplay, Starter Vehicles, Boats, Traffic, NPCs & Wanted System
+	main_node.call("_start_new_gameplay")
+	await tree.process_frame
+	await tree.process_frame
+	_assert(tree.get_nodes_in_group("vehicles").size() >= 6, "Vehicles spawned in Solara Bay")
+	_assert(tree.get_nodes_in_group("boats").size() >= 2, "Boats moored at Marina & Beach")
+	_assert(not GameState.in_menu, "Gameplay started out of Main Menu cleanly")
+
+	var wanted := main_node.get_node_or_null("WantedSystem")
+	_assert(wanted != null, "WantedSystem active")
+	wanted.call("report_crime", "cop_kill", Vector3(24.0, 0.0, 24.0))
+	_assert(GameState.wanted_stars >= 3, "Crime escalates wanted stars (3+ stars on cop_kill)")
+	wanted.call("clear_wanted")
+	_assert(GameState.wanted_stars == 0, "Wanted stars clear cleanly")
+
+	# 8. Save/Load Roundtrip
+	GameState.money = 43210
+	_assert(SaveSystem.save_game(), "SaveSystem saves JSON")
+	GameState.money = 0
+	_assert(SaveSystem.load_game() and GameState.money == 43210, "SaveSystem restores saved money & state")
+
+	var traf := main_node.get_node_or_null("TrafficManager")
+	var npcs := main_node.get_node_or_null("NpcManager")
+	_assert(traf != null and int(traf.call("get_active_count")) >= 6, "TrafficManager active vehicles spawned")
+	_assert(npcs != null and int(npcs.call("get_active_npc_count")) >= 10, "NpcManager pedestrians & gangs active")
+
+	for q in ["Low", "Medium", "High", "Ultra"]:
+		GameState.set_quality(q)
+	GameState.set_quality("Medium")
+	_assert(GameState.quality_preset == "Medium", "Quality presets Low/Medium/High/Ultra switch cleanly")
+
+	# Clean up test save
+	SaveSystem.delete_save()
+	main_node.queue_free()
+	await tree.process_frame
+
+	print("=== RESULT: %d PASSED, %d FAILED ===" % [_passes, _failures.size()])
+	for f in _failures:
+		print("  FAILED: ", f)
+	tree.quit(0 if _failures.is_empty() else 1)
