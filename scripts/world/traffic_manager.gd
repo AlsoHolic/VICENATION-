@@ -84,7 +84,8 @@ func _sync_traffic_population(initial: bool) -> void:
 			_active_cars.remove_at(i)
 
 	var attempts := 0
-	while _active_cars.size() < _target_count and attempts < 32:
+	var max_attempts := 80 if initial else 36
+	while _active_cars.size() < _target_count and attempts < max_attempts:
 		attempts += 1
 		var spawn := _pick_road_spawn(p_pos, 48.0 if initial else 95.0, 225.0)
 		if spawn.is_empty():
@@ -102,14 +103,28 @@ func _pick_road_spawn(center: Vector3, min_d: float, max_d: float) -> Dictionary
 	var yaw := 0.0
 
 	if along_z:
-		var rx: float = CityData.ROAD_XS[randi() % CityData.ROAD_XS.size()]
+		var cand_x: Array[float] = []
+		for rx_v in CityData.ROAD_XS:
+			var rxf := float(rx_v)
+			if absf(rxf - center.x) <= max_d:
+				cand_x.append(rxf)
+		if cand_x.is_empty():
+			cand_x.append(float(CityData.ROAD_XS[randi() % CityData.ROAD_XS.size()]))
+		var rx: float = cand_x[randi() % cand_x.size()]
 		x = rx - CityData.LANE_OFFSET * sign_dir
-		z = randf_range(-495.0, 455.0)
+		z = clampf(randf_range(center.z - max_d, center.z + max_d), -495.0, 455.0)
 		yaw = PI if sign_dir > 0.0 else 0.0
 	else:
-		var rz: float = CityData.ROAD_ZS[randi() % CityData.ROAD_ZS.size()]
+		var cand_z: Array[float] = []
+		for rz_v in CityData.ROAD_ZS:
+			var rzf := float(rz_v)
+			if absf(rzf - center.z) <= max_d:
+				cand_z.append(rzf)
+		if cand_z.is_empty():
+			cand_z.append(float(CityData.ROAD_ZS[randi() % CityData.ROAD_ZS.size()]))
+		var rz: float = cand_z[randi() % cand_z.size()]
 		z = rz + CityData.LANE_OFFSET * sign_dir
-		x = randf_range(-495.0, 265.0)
+		x = clampf(randf_range(center.x - max_d, center.x + max_d), -495.0, 265.0)
 		yaw = -PI * 0.5 if sign_dir > 0.0 else PI * 0.5
 
 	var pos := Vector3(x, CityData.get_drive_height(x, z) + 0.05, z)

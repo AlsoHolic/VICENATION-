@@ -101,7 +101,8 @@ func _sync_pedestrians(initial: bool) -> void:
 			_pedestrians.remove_at(i)
 
 	var attempts := 0
-	while _pedestrians.size() < _ped_target and attempts < 40:
+	var max_attempts := 80 if initial else 44
+	while _pedestrians.size() < _ped_target and attempts < max_attempts:
 		attempts += 1
 		var spawn := _pick_sidewalk_spawn(p_pos, 16.0 if initial else 42.0, 125.0)
 		if spawn.is_empty():
@@ -119,10 +120,24 @@ func _pick_sidewalk_spawn(center: Vector3, min_d: float, max_d: float) -> Dictio
 	var pos_along := 0.0
 
 	if along_z:
-		road_c = CityData.ROAD_XS[randi() % CityData.ROAD_XS.size()]
+		var cand_x: Array[float] = []
+		for rx_v in CityData.ROAD_XS:
+			var rxf := float(rx_v)
+			if absf(rxf - center.x) <= max_d:
+				cand_x.append(rxf)
+		if cand_x.is_empty():
+			cand_x.append(float(CityData.ROAD_XS[randi() % CityData.ROAD_XS.size()]))
+		road_c = cand_x[randi() % cand_x.size()]
 		pos_along = clampf(center.z + randf_range(-max_d, max_d), -490.0, 450.0)
 	else:
-		road_c = CityData.ROAD_ZS[randi() % CityData.ROAD_ZS.size()]
+		var cand_z: Array[float] = []
+		for rz_v in CityData.ROAD_ZS:
+			var rzf := float(rz_v)
+			if absf(rzf - center.z) <= max_d:
+				cand_z.append(rzf)
+		if cand_z.is_empty():
+			cand_z.append(float(CityData.ROAD_ZS[randi() % CityData.ROAD_ZS.size()]))
+		road_c = cand_z[randi() % cand_z.size()]
 		pos_along = clampf(center.x + randf_range(-max_d, max_d), -490.0, 260.0)
 
 	var lane_c := road_c + side_sign * (CityData.ROAD_WIDTH * 0.5 + CityData.SIDEWALK_WIDTH * 0.5)
