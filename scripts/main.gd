@@ -374,6 +374,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				GameState.set_weather("clear")
 				player.global_position = Vector3(336.0, CityData.get_drive_height(336.0, 210.0), 210.0)
 				player.rotation.y = -PI * 0.5
+				GameState.sync_district_now()
 		3:
 			if _shot_timer >= 2.0:
 				_save_shot("04_beach_boardwalk.png")
@@ -390,6 +391,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				GameState.emit_settings()
 				player.global_position = Vector3(24.0, CityData.get_drive_height(24.0, 24.0), 24.0)
 				player.rotation.y = 0.0
+				GameState.sync_district_now()
 				player.trigger_aim(true)
 		5:
 			if _shot_timer >= 2.0:

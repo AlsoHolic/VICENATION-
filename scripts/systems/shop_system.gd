@@ -187,9 +187,11 @@ func buy_item(shop_id: String, item_id: String) -> Dictionary:
 
 		"garage":
 			var g_id := String(item.get("id", iid_low)).to_lower()
+			var target := _find_target_vehicle()
+			if target == null:
+				return _finish_purchase(sid, iid, false, "Park a vehicle outside Bayline Customs first")
 			if not GameState.spend_money(price):
 				return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
-			var target := _find_target_vehicle()
 			if g_id == "repair_full" or g_id == "repair":
 				_apply_vehicle_repair(target)
 				GameState.vehicle_upgrade_requested.emit("repair_full", target)
@@ -384,27 +386,26 @@ func _default_vehicle_color(vtype: String) -> Color:
 func _find_target_vehicle() -> Node:
 	if is_instance_valid(GameState.current_vehicle):
 		return GameState.current_vehicle
+	var tree := get_tree()
+	if tree != null:
+		var ref_pos := GameState.get_world_player_pos()
+		var best: Node = null
+		var best_d2 := 14400.0 # 120m radius
+		for grp in ["vehicles", "drivable"]:
+			for n in tree.get_nodes_in_group(grp):
+				if not is_instance_valid(n) or not (n is Node3D):
+					continue
+				if n.get("is_ai_traffic") == true:
+					continue
+				var d2 := (n as Node3D).global_position.distance_squared_to(ref_pos)
+				if d2 < best_d2:
+					best_d2 = d2
+					best = n
+		if best != null:
+			return best
 	if is_instance_valid(GameState.active_vehicle_ref):
 		return GameState.active_vehicle_ref
-	var tree := get_tree()
-	if tree == null:
-		return null
-	var ref_pos := GameState.player_pos
-	if is_instance_valid(GameState.player_ref):
-		ref_pos = GameState.player_ref.global_position
-	var best: Node = null
-	var best_d2 := 14400.0 # 120m radius
-	for grp in ["vehicles", "drivable"]:
-		for n in tree.get_nodes_in_group(grp):
-			if not is_instance_valid(n) or not (n is Node3D):
-				continue
-			if n.get("is_ai_traffic") == true:
-				continue
-			var d2 := (n as Node3D).global_position.distance_squared_to(ref_pos)
-			if d2 < best_d2:
-				best_d2 = d2
-				best = n
-	return best
+	return null
 
 
 func _apply_vehicle_repair(veh: Node) -> void:

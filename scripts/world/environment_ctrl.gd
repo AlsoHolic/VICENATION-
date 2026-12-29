@@ -145,10 +145,10 @@ func _setup_world_environment() -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = Color(0.54, 0.64, 0.74)
-	env.ambient_light_sky_contribution = 0.52
-	env.ambient_light_energy = 1.05
+	env.ambient_light_sky_contribution = 0.58
+	env.ambient_light_energy = 1.08
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	# ACES Filmic tonemapping
@@ -219,7 +219,7 @@ func _setup_reflection_probes() -> void:
 		probe.update_mode = ReflectionProbe.UPDATE_ONCE
 		probe.intensity = 0.92
 		probe.max_distance = 180.0
-		probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		add_child(probe)
 		probes.append(probe)
 
@@ -335,7 +335,7 @@ func _apply_atmosphere(delta: float) -> void:
 		sky_mat.set_shader_parameter("lightning_flash", _lightning_flash)
 
 	# Update Directional Sun / Moon Light
-	var moon_dir := Vector3(-sun_dir.x * 0.82 + 0.18, maxf(-sun_dir.y, 0.24), -sun_dir.z * 0.82 - 0.12).normalized()
+	var moon_dir := Vector3(-sun_dir.x * 0.82 + 0.18, maxf(-sun_dir.y, 0.22), -sun_dir.z * 0.82 - 0.12).normalized()
 	var is_day := sun_elev >= -0.09
 	var twilight_dir := Vector3(sun_dir.x, maxf(sun_dir.y, 0.08), sun_dir.z).normalized()
 	var light_dir := twilight_dir if is_day else moon_dir
@@ -409,7 +409,8 @@ func _update_rain(_delta: float) -> void:
 	rain_particles.emitting = raining
 
 	if raining:
-		var anchor := Vector3(GameState.player_pos.x, GameState.player_pos.y + 15.0, GameState.player_pos.z)
+		var wpos := GameState.get_world_player_pos()
+		var anchor := Vector3(wpos.x, wpos.y + 15.0, wpos.z)
 		var vp := get_viewport()
 		var cam := vp.get_camera_3d() if vp != null else null
 		if cam != null and is_instance_valid(cam):
@@ -484,7 +485,7 @@ func _on_weather_changed(_weather_name: String) -> void:
 
 
 func _on_time_changed(_hour: float) -> void:
-	pass
+	_apply_atmosphere(0.0)
 
 
 static func smoothstep_local(edge0: float, edge1: float, x: float) -> float:

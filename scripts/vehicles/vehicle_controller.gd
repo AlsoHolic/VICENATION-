@@ -150,6 +150,7 @@ func setup(v_type: String, col: Color = Color.TRANSPARENT) -> void:
 
 func _rebuild_visual_and_collider() -> void:
 	for child in get_children():
+		remove_child(child)
 		child.queue_free()
 
 	_visual = VehicleMeshFactory.build_vehicle_visual(vehicle_type, paint_color)

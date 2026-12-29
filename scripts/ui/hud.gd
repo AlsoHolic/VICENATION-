@@ -868,9 +868,7 @@ func _update_mission_job() -> void:
 
 
 func _update_live_distances() -> void:
-	var ppos := GameState.player_pos
-	if is_instance_valid(GameState.player_ref):
-		ppos = GameState.player_ref.global_position
+	var ppos := GameState.get_world_player_pos()
 
 	var m_target := _extract_target(GameState.active_mission_info)
 	if bool(m_target["valid"]):

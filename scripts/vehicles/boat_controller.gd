@@ -100,6 +100,7 @@ func setup(v_type: String = "boat", col: Color = Color.TRANSPARENT) -> void:
 
 func _rebuild_visual() -> void:
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
 
 	_visual = VehicleMeshFactory.build_vehicle_visual("boat", paint_color)
@@ -134,7 +135,7 @@ func _physics_process(delta: float) -> void:
 	if _touch_timer > 0.0:
 		_touch_timer = maxf(0.0, _touch_timer - dt)
 
-	var player_driving := is_instance_valid(driver) and (driver == GameState.player_ref or driver.is_in_group("player"))
+	var player_driving := is_instance_valid(driver) and ((GameState != null and driver == GameState.player_ref) or driver.is_in_group("player"))
 	var throttle := 0.0
 	var steer := 0.0
 

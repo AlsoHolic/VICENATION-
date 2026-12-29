@@ -1113,11 +1113,11 @@ func _try_spawn_gantry_crane(cx: float, cz: float, span_w: float, depth: float, 
 
 
 func _try_spawn_boardwalk_pavilion(cx: float, cz: float, w: float, d: float, yaw: float, label: String, idx: int) -> void:
-	if not _can_place_footprint(cx, cz, w, d, true):
+	if not _can_place_footprint(cx, cz, w, d, true, yaw):
 		return
-	_reserve_footprint(cx, cz, w, d)
+	_reserve_footprint(cx, cz, w, d, yaw)
 
-	var h_info := _sample_footprint_heights(cx, cz, w, d)
+	var h_info := _sample_footprint_heights(cx, cz, w, d, yaw)
 	var base_y := maxf(float(h_info["min_h"]), -0.2)
 	var pack := _create_surface_pack()
 	var st_wall: SurfaceTool = pack["wall"]
@@ -1153,11 +1153,11 @@ func _try_spawn_boardwalk_pavilion(cx: float, cz: float, w: float, d: float, yaw
 
 
 func _try_spawn_beach_resort(cx: float, cz: float, w: float, d: float, h: float, yaw: float, label: String, idx: int) -> void:
-	if not _can_place_footprint(cx, cz, w, d, true):
+	if not _can_place_footprint(cx, cz, w, d, true, yaw):
 		return
-	_reserve_footprint(cx, cz, w, d)
+	_reserve_footprint(cx, cz, w, d, yaw)
 
-	var h_info := _sample_footprint_heights(cx, cz, w, d)
+	var h_info := _sample_footprint_heights(cx, cz, w, d, yaw)
 	var base_y := maxf(float(h_info["min_h"]), -0.25)
 	var pack := _create_surface_pack()
 	var st_wall: SurfaceTool = pack["wall"]
@@ -1200,9 +1200,9 @@ func _try_spawn_beach_resort(cx: float, cz: float, w: float, d: float, h: float,
 
 
 func _try_spawn_marina_yacht_club(cx: float, cz: float, w: float, d: float, yaw: float) -> void:
-	if not _can_place_footprint(cx, cz, w, d, true):
+	if not _can_place_footprint(cx, cz, w, d, true, yaw):
 		return
-	_reserve_footprint(cx, cz, w, d)
+	_reserve_footprint(cx, cz, w, d, yaw)
 
 	var base_y := maxf(CityData.get_ground_height(cx, cz), -0.2)
 	var h := 10.2
@@ -1242,9 +1242,9 @@ func _try_spawn_marina_yacht_club(cx: float, cz: float, w: float, d: float, yaw:
 
 
 func _try_spawn_marina_boathouse(cx: float, cz: float, w: float, d: float, yaw: float) -> void:
-	if not _can_place_footprint(cx, cz, w, d, true):
+	if not _can_place_footprint(cx, cz, w, d, true, yaw):
 		return
-	_reserve_footprint(cx, cz, w, d)
+	_reserve_footprint(cx, cz, w, d, yaw)
 
 	var base_y := maxf(CityData.get_ground_height(cx, cz), -0.2)
 	var h := 7.4

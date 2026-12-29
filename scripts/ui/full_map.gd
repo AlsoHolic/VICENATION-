@@ -639,9 +639,7 @@ func _screen_to_world(sp: Vector2) -> Vector2:
 
 
 func _get_player_pos_2d() -> Vector2:
-	var p := GameState.player_pos
-	if is_instance_valid(GameState.player_ref):
-		p = GameState.player_ref.global_position
+	var p := GameState.get_world_player_pos()
 	return Vector2(p.x, p.z)
 
 

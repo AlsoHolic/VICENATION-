@@ -142,6 +142,41 @@ func _run_all() -> void:
 	_assert(traf != null and int(traf.call("get_active_count")) >= 6, "TrafficManager active vehicles spawned")
 	_assert(npcs != null and int(npcs.call("get_active_npc_count")) >= 10, "NpcManager pedestrians & gangs active")
 
+	# 9. Regression Checks: Interior District/Save Coords, Garage Refusal, Instant Time Lighting & Pooled Rebuild
+	GameState.sync_district_now()
+	p_node.global_position = Vector3(56.0, CityData.get_drive_height(56.0, -30.0), -30.0)
+	GameState.sync_district_now()
+	_assert(GameState.current_district.get("id", "") == "downtown", "Downtown exterior district synced before interior entry")
+	_assert(bool(interiors.call("enter_shop_door", "clothing", p_node)), "Enter clothing shop preserves exterior position")
+	GameState.sync_district_now()
+	_assert(GameState.current_district.get("id", "") == "downtown" and GameState.get_world_player_pos().x < 500.0, "Interior room x>=2200 does not leak Coral Beach district or coords")
+	_assert(bool(interiors.call("exit_interior", p_node)) and not GameState.in_interior, "Clean exit back to exterior street")
+
+	_assert(bool(interiors.call("enter_shop_door", "safehouse", p_node)), "Enter safehouse for save coord regression check")
+	var sh_save := GameState.to_save_dict()
+	var sh_arr: Array = sh_save.get("player_pos", [])
+	_assert(sh_arr.size() >= 3 and float(sh_arr[0]) < 500.0, "Saving inside Safehouse persists exterior coordinates (not x>=2200)")
+	_assert(bool(interiors.call("exit_interior", p_node)), "Exit safehouse after save check")
+
+	p_node.global_position = Vector3(-480.0, CityData.get_drive_height(-480.0, 470.0), 470.0)
+	GameState.sync_district_now()
+	var prev_veh_ref := GameState.active_vehicle_ref
+	GameState.active_vehicle_ref = null
+	GameState.current_vehicle = null
+	var cash_before_garage := GameState.money
+	var res_no_car: Dictionary = shop_sys.call("buy_item", "garage", "repair_full")
+	_assert(not bool(res_no_car.get("ok", false)) and GameState.money == cash_before_garage, "Garage refuses service without charging cash when no player car is nearby")
+	GameState.active_vehicle_ref = prev_veh_ref
+
+	var env_ctrl := main_node.get_node_or_null("EnvironmentController")
+	_assert(env_ctrl != null, "EnvironmentController active")
+	if env_ctrl != null:
+		GameState.set_time(23.0)
+		var night_col: Color = env_ctrl.sun_light.light_color
+		GameState.set_time(12.0)
+		var noon_energy: float = env_ctrl.sun_light.light_energy
+		_assert(night_col.b > night_col.r and noon_energy > 0.9, "set_time updates sun/moon directional lighting immediately")
+
 	for q in ["Low", "Medium", "High", "Ultra"]:
 		GameState.set_quality(q)
 	GameState.set_quality("Medium")

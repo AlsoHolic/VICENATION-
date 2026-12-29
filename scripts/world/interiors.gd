@@ -118,6 +118,9 @@ func enter_shop_door(shop_id: String, player: Node3D) -> bool:
 		room_root.visible = true
 
 	_active_shop_id = String(info["shop_id"])
+	if GameState:
+		GameState.exterior_pos = _return_pos
+		GameState.exterior_yaw = _return_yaw
 	player.global_position = info["interior_spawn"]
 	player.rotation.y = 0.0
 	if player is CharacterBody3D:
@@ -126,6 +129,7 @@ func enter_shop_door(shop_id: String, player: Node3D) -> bool:
 	if GameState:
 		GameState.in_interior = true
 		GameState.active_shop_id = _active_shop_id
+		GameState.sync_district_now()
 		GameState.notify(String(info["name"]), "Walk to counter & press [E] to shop, or exit behind you", "info")
 
 	if ProcAssets:
@@ -153,6 +157,9 @@ func exit_interior(player: Node3D) -> bool:
 
 	GameState.in_interior = false
 	GameState.active_shop_id = ""
+	GameState.player_pos = _return_pos
+	GameState.player_yaw = _return_yaw
+	GameState.sync_district_now()
 	GameState.set_prompt("", "")
 	if ProcAssets:
 		ProcAssets.play_sfx("door", _return_pos, 0.0)

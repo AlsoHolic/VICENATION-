@@ -1008,9 +1008,7 @@ func _use_consumable(item_id: String) -> void:
 
 func _spawn_owned_vehicle(vtype: String) -> void:
 	_play_click()
-	var pos := GameState.player_pos
-	if is_instance_valid(GameState.player_ref):
-		pos = GameState.player_ref.global_position
+	var pos := GameState.get_world_player_pos()
 	var spawn_pos: Vector3
 	if vtype == "boat":
 		spawn_pos = Vector3(244.0, CityData.WATER_Y, 540.0)

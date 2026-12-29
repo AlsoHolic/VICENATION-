@@ -110,6 +110,8 @@ var in_menu: bool = true
 var is_paused: bool = false
 var in_interior: bool = false
 var active_shop_id: String = ""
+var exterior_pos: Vector3 = CityData.SPAWN_POS
+var exterior_yaw: float = 0.0
 
 var mission_index: int = 0
 var missions_completed: int = 0
@@ -152,13 +154,36 @@ func _process(delta: float) -> void:
 	_district_timer += delta
 	if _district_timer >= 0.4:
 		_district_timer = 0.0
-		if is_instance_valid(player_ref):
-			player_pos = player_ref.global_position
-			player_yaw = player_ref.rotation.y
-		var d := CityData.get_district(player_pos.x, player_pos.z)
-		if d.get("id", "") != current_district.get("id", ""):
-			current_district = d
-			district_changed.emit(d)
+		sync_district_now()
+
+
+func get_world_player_pos() -> Vector3:
+	if in_interior:
+		return exterior_pos
+	if is_instance_valid(player_ref):
+		return player_ref.global_position
+	return player_pos
+
+
+func get_world_player_yaw() -> float:
+	if in_interior:
+		return exterior_yaw
+	if is_instance_valid(player_ref):
+		return player_ref.rotation.y
+	return player_yaw
+
+
+func sync_district_now() -> void:
+	if not in_interior and is_instance_valid(player_ref):
+		player_pos = player_ref.global_position
+		player_yaw = player_ref.rotation.y
+		exterior_pos = player_pos
+		exterior_yaw = player_yaw
+	var dpos := get_world_player_pos()
+	var d := CityData.get_district(dpos.x, dpos.z)
+	if d.get("id", "") != current_district.get("id", "") or current_district.is_empty():
+		current_district = d
+		district_changed.emit(d)
 
 
 func add_money(amount: int) -> void:
@@ -430,11 +455,8 @@ func reset_new_game() -> void:
 
 
 func to_save_dict() -> Dictionary:
-	var pos := player_pos
-	var yaw := player_yaw
-	if is_instance_valid(player_ref):
-		pos = player_ref.global_position
-		yaw = player_ref.rotation.y
+	var pos := get_world_player_pos()
+	var yaw := get_world_player_yaw()
 	return {
 		"protagonist_id": protagonist_id,
 		"outfit_id": outfit_id,
@@ -482,6 +504,10 @@ func from_save_dict(d: Dictionary) -> void:
 	if p_arr.size() >= 3:
 		player_pos = Vector3(float(p_arr[0]), float(p_arr[1]), float(p_arr[2]))
 	player_yaw = float(d.get("player_yaw", 0.0))
+	exterior_pos = player_pos
+	exterior_yaw = player_yaw
+	in_interior = false
+	active_shop_id = ""
 
 	money = int(d.get("money", 12500))
 	health = clampf(float(d.get("health", 100.0)), 1.0, max_health)
