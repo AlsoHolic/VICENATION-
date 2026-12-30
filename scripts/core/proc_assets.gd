@@ -4,12 +4,13 @@ extends Node
 ## and 16-bit PCM AudioStreamWAV synthesizer (3 original CC0 radio loops + SFX).
 
 const SAMPLE_RATE: int = 22050
-const TEX_SIZE: int = 96
+const TEX_SIZE: int = 256
 
 var _materials: Dictionary = {}
 var _textures: Dictionary = {}
 var _radio_streams: Dictionary = {}
 var _sfx_streams: Dictionary = {}
+var _ambient_streams: Dictionary = {}
 
 var _sfx_2d_players: Array[AudioStreamPlayer] = []
 var _sfx_3d_players: Array[AudioStreamPlayer3D] = []
@@ -71,15 +72,35 @@ func _ready() -> void:
 	for i in range(10):
 		var p2d := AudioStreamPlayer.new()
 		p2d.name = "Sfx2D_%d" % i
+		p2d.bus = "SFX"
 		add_child(p2d)
 		_sfx_2d_players.append(p2d)
 	for i in range(14):
 		var p3d := AudioStreamPlayer3D.new()
 		p3d.name = "Sfx3D_%d" % i
+		p3d.bus = "SFX"
 		p3d.max_distance = 70.0
 		p3d.unit_size = 6.0
 		add_child(p3d)
 		_sfx_3d_players.append(p3d)
+
+
+func _exit_tree() -> void:
+	for p in _sfx_2d_players:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	for p3 in _sfx_3d_players:
+		if is_instance_valid(p3):
+			p3.stop()
+			p3.stream = null
+	_sfx_2d_players.clear()
+	_sfx_3d_players.clear()
+	_radio_streams.clear()
+	_sfx_streams.clear()
+	_ambient_streams.clear()
+	_materials.clear()
+	_textures.clear()
 
 
 ## Returns a cached StandardMaterial3D for the requested key.
@@ -92,7 +113,7 @@ func get_material(key: String) -> StandardMaterial3D:
 	return mat
 
 
-## Dynamically blends road, sidewalk, and plaza concrete wetness (0.0 dry -> 1.0 drenched).
+## Dynamically blends road, sidewalk, plaza, concrete, and boardwalk wetness (0.0 dry -> 1.0 drenched).
 func set_road_wetness(wet: float) -> void:
 	_road_wetness = clampf(wet, 0.0, 1.0)
 	var asphalt := get_material("road_asphalt")
@@ -105,11 +126,20 @@ func set_road_wetness(wet: float) -> void:
 	asphalt.albedo_color = Color(dark_mul, dark_mul, dark_mul * 1.04)
 
 	var sw := get_material("sidewalk")
-	sw.roughness = lerpf(0.86, 0.25, _road_wetness)
+	sw.roughness = lerpf(0.88, 0.24, _road_wetness)
 	sw.clearcoat_enabled = _road_wetness > 0.2
-	sw.clearcoat = _road_wetness * 0.55
+	sw.clearcoat = _road_wetness * 0.52
 	var sw_mul := lerpf(1.0, 0.72, _road_wetness)
 	sw.albedo_color = Color(sw_mul, sw_mul, sw_mul)
+
+	for wet_key in ["concrete", "plaza_stone", "wood_boardwalk", "asphalt_lot"]:
+		var wm := get_material(wet_key)
+		var base_r := 0.82 if wet_key == "wood_boardwalk" else (0.86 if wet_key != "asphalt_lot" else 0.90)
+		wm.roughness = lerpf(base_r, 0.28, _road_wetness)
+		wm.clearcoat_enabled = _road_wetness > 0.25
+		wm.clearcoat = _road_wetness * (0.45 if wet_key != "asphalt_lot" else 0.75)
+		var mul := lerpf(1.0, 0.74 if wet_key != "asphalt_lot" else 0.60, _road_wetness)
+		wm.albedo_color = Color(mul, mul, mul)
 
 
 func get_road_wetness() -> float:
@@ -124,29 +154,93 @@ func _build_material(k: String) -> StandardMaterial3D:
 			_materials["asphalt"] = m
 			_materials["road"] = m
 			return m
+		"asphalt_lot", "parking_asphalt":
+			var ml := _make_pbr_mat("asphalt_lot", Color("#31363d"), Color("#20242a"), "grain", 0.14, 1.9, 0.90, 0.10, 0.02, Vector3(0.30, 0.30, 0.30))
+			_materials["asphalt_lot"] = ml
+			_materials["parking_asphalt"] = ml
+			return ml
 		"sidewalk", "pavement":
-			var m := _make_pbr_mat("sidewalk", Color("#b8b2a6"), Color("#9a9387"), "grid", 0.09, 1.8, 0.86, 0.08, 0.0, Vector3(0.35, 0.35, 0.35))
+			var m := _make_pbr_mat("sidewalk", Color("#a6a094"), Color("#857f74"), "grid", 0.09, 1.9, 0.88, 0.08, 0.0, Vector3(0.36, 0.36, 0.36))
 			_materials["sidewalk"] = m
 			_materials["pavement"] = m
 			return m
+		"plaza_stone", "plaza":
+			var mp := _make_pbr_mat("plaza_stone", Color("#b4aa9a"), Color("#8f8678"), "grid", 0.08, 1.8, 0.82, 0.10, 0.02, Vector3(0.42, 0.42, 0.42))
+			_materials["plaza_stone"] = mp
+			_materials["plaza"] = mp
+			return mp
 		"concrete", "downtown_concrete", "tower_concrete":
-			return _make_pbr_mat("concrete", Color("#d2ccc0"), Color("#b2aca0"), "panel", 0.07, 1.6, 0.82, 0.10, 0.02, Vector3(0.24, 0.24, 0.24))
+			var mc := _make_pbr_mat("concrete", Color("#bdb6aa"), Color("#999286"), "panel", 0.07, 1.7, 0.84, 0.10, 0.02, Vector3(0.24, 0.24, 0.24))
+			_materials["concrete"] = mc
+			_materials["downtown_concrete"] = mc
+			_materials["tower_concrete"] = mc
+			return mc
 		"sand", "beach_sand":
-			return _make_pbr_mat("sand", Color("#ebd2a0"), Color("#d2b47c"), "ripple", 0.11, 1.9, 0.90, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+			return _make_pbr_mat("sand", Color("#d6bf90"), Color("#b89c6a"), "ripple", 0.11, 1.8, 0.92, 0.07, 0.0, Vector3(0.28, 0.28, 0.28))
 		"grass", "turf":
-			return _make_pbr_mat("grass", Color("#4e844d"), Color("#345d36"), "grain", 0.14, 2.0, 0.92, 0.08, 0.0, Vector3(0.30, 0.30, 0.30))
+			return _make_pbr_mat("grass", Color("#4a7c46"), Color("#305630"), "grain", 0.14, 2.0, 0.92, 0.08, 0.0, Vector3(0.30, 0.30, 0.30))
 		"swamp_mud", "swamp":
-			return _make_pbr_mat("swamp", Color("#3b4432"), Color("#252c1f"), "grain", 0.12, 2.4, 0.72, 0.18, 0.04, Vector3(0.26, 0.26, 0.26))
+			return _make_pbr_mat("swamp", Color("#3b4432"), Color("#252c1f"), "grain", 0.12, 2.4, 0.74, 0.18, 0.04, Vector3(0.26, 0.26, 0.26))
 		"wood_boardwalk", "wood", "dock_wood":
-			return _make_pbr_mat("wood", Color("#8c6443"), Color("#634229"), "plank", 0.12, 2.5, 0.80, 0.12, 0.0, Vector3(0.36, 0.36, 0.36))
+			var mw := _make_pbr_mat("wood", Color("#876040"), Color("#5d3e26"), "plank", 0.12, 2.5, 0.82, 0.12, 0.0, Vector3(0.36, 0.36, 0.36))
+			_materials["wood_boardwalk"] = mw
+			_materials["wood"] = mw
+			_materials["dock_wood"] = mw
+			return mw
 		"stucco_pastel", "stucco", "pastel_coral":
-			return _make_pbr_mat("stucco_coral", Color("#e2b39c"), Color("#cb957c"), "grain", 0.11, 1.5, 0.85, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+			return _make_pbr_mat("stucco_coral", Color("#d6a590"), Color("#ba8670"), "grain", 0.11, 1.5, 0.86, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+		"stucco_warm", "stucco_terracotta":
+			var mst := _make_pbr_mat("stucco_warm", Color("#d5b394"), Color("#b89171"), "grain", 0.10, 1.5, 0.85, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+			_materials["stucco_warm"] = mst
+			_materials["stucco_terracotta"] = mst
+			return mst
 		"pastel_mint":
-			return _make_pbr_mat("stucco_mint", Color("#b8d4ca"), Color("#9abdb2"), "grain", 0.11, 1.5, 0.85, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+			return _make_pbr_mat("stucco_mint", Color("#adc9be"), Color("#8cb0a4"), "grain", 0.11, 1.5, 0.86, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
 		"pastel_cream", "ivory":
-			return _make_pbr_mat("stucco_cream", Color("#efe6d5"), Color("#d6cbb6"), "grain", 0.10, 1.4, 0.84, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+			return _make_pbr_mat("stucco_cream", Color("#ded4c2"), Color("#c3b7a1"), "grain", 0.10, 1.4, 0.85, 0.08, 0.0, Vector3(0.28, 0.28, 0.28))
+		"brick_red", "brick":
+			var mb := _make_pbr_mat("brick_red", Color("#965042"), Color("#6d362b"), "brick", 0.10, 2.6, 0.88, 0.10, 0.0, Vector3(0.38, 0.38, 0.38))
+			_materials["brick_red"] = mb
+			_materials["brick"] = mb
+			return mb
+		"marble", "marble_cream":
+			var mm := _make_pbr_mat("marble", Color("#cfc9be"), Color("#aba499"), "ripple", 0.06, 0.6, 0.22, 0.12, 0.04, Vector3(0.25, 0.25, 0.25))
+			_materials["marble"] = mm
+			_materials["marble_cream"] = mm
+			return mm
+		"tile_cream", "tile_floor":
+			var mtc := _make_pbr_mat("tile_cream", Color("#cfc7b8"), Color("#ada494"), "grid", 0.06, 1.3, 0.34, 0.10, 0.02, Vector3(0.55, 0.55, 0.55))
+			_materials["tile_cream"] = mtc
+			_materials["tile_floor"] = mtc
+			return mtc
+		"tile_slate", "slate":
+			var mts := _make_pbr_mat("tile_slate", Color("#515962"), Color("#373d45"), "grid", 0.07, 1.5, 0.42, 0.12, 0.06, Vector3(0.55, 0.55, 0.55))
+			_materials["tile_slate"] = mts
+			_materials["slate"] = mts
+			return mts
+		"leather_dark", "leather":
+			var mld := _make_pbr_mat("leather_dark", Color("#2a221d"), Color("#191411"), "grain", 0.18, 1.4, 0.48, 0.14, 0.06, Vector3(0.65, 0.65, 0.65))
+			_materials["leather_dark"] = mld
+			_materials["leather"] = mld
+			return mld
+		"fabric_charcoal":
+			return _make_pbr_mat("fabric_charcoal", Color("#343940"), Color("#22262b"), "grain", 0.22, 1.3, 0.90, 0.06, 0.0, Vector3(0.8, 0.8, 0.8))
+		"fabric_olive":
+			return _make_pbr_mat("fabric_olive", Color("#576148"), Color("#3d4531"), "grain", 0.22, 1.3, 0.90, 0.06, 0.0, Vector3(0.8, 0.8, 0.8))
+		"fabric_navy":
+			return _make_pbr_mat("fabric_navy", Color("#2b3e5a"), Color("#1c293d"), "grain", 0.22, 1.3, 0.90, 0.06, 0.0, Vector3(0.8, 0.8, 0.8))
+		"fabric_cream":
+			return _make_pbr_mat("fabric_cream", Color("#cbc2b2"), Color("#aba18f"), "grain", 0.22, 1.3, 0.90, 0.06, 0.0, Vector3(0.8, 0.8, 0.8))
+		"roof_tar":
+			return _make_pbr_mat("roof_tar", Color("#3c3e42"), Color("#282a2d"), "grain", 0.15, 2.0, 0.90, 0.08, 0.02, Vector3(0.28, 0.28, 0.28))
 		"corrugated_metal", "metal", "steel":
 			return _make_pbr_mat("corrugated", Color("#6a7988"), Color("#4b5866"), "rib", 0.08, 3.0, 0.48, 0.15, 0.75, Vector3(0.38, 0.38, 0.38))
+		"metal_yellow":
+			return _make_pbr_mat("metal_yellow", Color("#d4a428"), Color("#ab7e16"), "grain", 0.10, 1.0, 0.36, 0.12, 0.55, Vector3(0.45, 0.45, 0.45))
+		"metal_white":
+			return _make_pbr_mat("metal_white", Color("#cfd4d8"), Color("#aeb5bc"), "panel", 0.08, 0.8, 0.34, 0.10, 0.45, Vector3(0.42, 0.42, 0.42))
+		"metal_rust":
+			return _make_pbr_mat("metal_rust", Color("#7c4d3a"), Color("#4e2c20"), "grain", 0.18, 2.2, 0.78, 0.16, 0.38, Vector3(0.40, 0.40, 0.40))
 		"dark_metal", "gunmetal":
 			return _make_pbr_mat("dark_metal", Color("#2a313a"), Color("#1b2027"), "grain", 0.14, 1.2, 0.42, 0.14, 0.80, Vector3(0.45, 0.45, 0.45))
 		"chrome", "alloy":
@@ -159,12 +253,21 @@ func _build_material(k: String) -> StandardMaterial3D:
 			return _make_pbr_mat("rubber", Color("#17191d"), Color("#0e1013"), "rib", 0.22, 2.2, 0.88, 0.08, 0.02, Vector3(0.8, 0.8, 0.8))
 		"glass_tower", "glass":
 			var mg := StandardMaterial3D.new()
-			mg.albedo_color = Color("#2e6176")
-			mg.metallic = 0.86
-			mg.roughness = 0.09
+			mg.albedo_color = Color("#285569")
+			mg.metallic = 0.84
+			mg.roughness = 0.10
 			mg.clearcoat_enabled = true
-			mg.clearcoat = 0.7
+			mg.clearcoat = 0.72
 			return mg
+		"glass_storefront":
+			var mgs := StandardMaterial3D.new()
+			mgs.albedo_color = Color(0.22, 0.40, 0.48, 0.38)
+			mgs.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mgs.metallic = 0.52
+			mgs.roughness = 0.06
+			mgs.clearcoat_enabled = true
+			mgs.clearcoat = 0.85
+			return mgs
 		"glass_tinted", "windshield":
 			var mw := StandardMaterial3D.new()
 			mw.albedo_color = Color(0.08, 0.14, 0.18, 0.62)
@@ -174,20 +277,20 @@ func _build_material(k: String) -> StandardMaterial3D:
 			return mw
 		"road_line_yellow":
 			var my := StandardMaterial3D.new()
-			my.albedo_color = Color("#e8b647")
-			my.roughness = 0.62
+			my.albedo_color = Color("#dfb042")
+			my.roughness = 0.64
 			return my
 		"road_line_white":
 			var mwh := StandardMaterial3D.new()
-			mwh.albedo_color = Color("#eae5da")
-			mwh.roughness = 0.62
+			mwh.albedo_color = Color("#dbd6cb")
+			mwh.roughness = 0.64
 			return mwh
 		"window_lit":
 			var ml := StandardMaterial3D.new()
-			ml.albedo_color = Color("#ffe0a3")
+			ml.albedo_color = Color("#f5d292")
 			ml.emission_enabled = true
 			ml.emission = Color("#ffca75")
-			ml.emission_energy_multiplier = 1.65
+			ml.emission_energy_multiplier = 1.45
 			ml.roughness = 0.25
 			return ml
 		"window_dark":
@@ -199,10 +302,10 @@ func _build_material(k: String) -> StandardMaterial3D:
 		"trunk_palm", "bark":
 			return _make_pbr_mat("bark", Color("#7c5d43"), Color("#563e2a"), "plank", 0.16, 2.6, 0.90, 0.08, 0.0, Vector3(0.5, 0.5, 0.5))
 		"frond_palm", "foliage":
-			return _make_pbr_mat("foliage", Color("#458446"), Color("#2c5e31"), "rib", 0.14, 1.5, 0.72, 0.12, 0.0, Vector3(0.4, 0.4, 0.4))
+			return _make_pbr_mat("foliage", Color("#427d43"), Color("#2a582e"), "rib", 0.14, 1.5, 0.74, 0.12, 0.0, Vector3(0.4, 0.4, 0.4))
 		"brushed_paint", "car_paint":
 			var mp := StandardMaterial3D.new()
-			mp.albedo_color = Color("#d96b52")
+			mp.albedo_color = Color("#c85d46")
 			mp.metallic = 0.48
 			mp.roughness = 0.18
 			mp.clearcoat_enabled = true
@@ -212,7 +315,7 @@ func _build_material(k: String) -> StandardMaterial3D:
 		_:
 			var h: int = absi(k.hash())
 			var hue := fmod(float(h % 360) / 360.0, 1.0)
-			var col := Color.from_hsv(hue, 0.32, 0.72)
+			var col := Color.from_hsv(hue, 0.30, 0.66)
 			return _make_pbr_mat("gen_" + k, col, col.darkened(0.22), "grain", 0.12, 1.6, 0.78, 0.10, 0.05, Vector3(0.3, 0.3, 0.3))
 
 
@@ -236,6 +339,9 @@ func _make_pbr_mat(
 	mat.normal_scale = 0.85
 	mat.roughness_texture = pack["roughness"]
 	mat.roughness = 1.0
+	mat.ao_enabled = true
+	mat.ao_texture = pack["ao"]
+	mat.ao_light_affect = 0.45
 	mat.metallic = metallic
 	mat.uv1_triplanar = true
 	mat.uv1_scale = triplanar_scale
@@ -271,32 +377,55 @@ func _get_or_build_texture_pack(
 	bump_bytes.resize(sz * sz)
 	var rough_bytes := PackedByteArray()
 	rough_bytes.resize(sz * sz)
+	var ao_bytes := PackedByteArray()
+	ao_bytes.resize(sz * sz)
 
 	for y in range(sz):
 		for x in range(sz):
 			var idx := y * sz + x
 			var nv := float(n_bytes[idx]) / 255.0
 			var pat := 0.0
+			var ao := 1.0
 			match pattern:
 				"grid":
 					var gx := x % 32
 					var gy := y % 32
 					if gx < 2 or gy < 2:
 						pat = -0.35
+						ao = 0.56
+					elif gx < 4 or gy < 4:
+						ao = 0.84
 				"panel":
-					if (y % 24) < 2:
-						pat = -0.28
+					var py := y % 32
+					if py < 2:
+						pat = -0.30
+						ao = 0.58
+					elif py < 4:
+						ao = 0.86
+				"brick":
+					var row := y / 16
+					var by := y % 16
+					var bx := (x + (row % 2) * 16) % 32
+					if by < 2 or bx < 2:
+						pat = -0.45
+						ao = 0.48
+					else:
+						pat = ((float(((row * 31 + (x + (row % 2) * 16) / 32 * 17) % 11)) / 10.0) - 0.5) * 0.25
 				"plank":
 					if (y % 16) < 2 or ((x + (y / 16) * 29) % 48) < 1:
 						pat = -0.38
+						ao = 0.54
 					else:
 						pat = sin(float(x) * 0.2 + nv * 4.0) * 0.08
 				"rib":
 					pat = sin(float(x) * TAU / 12.0) * 0.35
+					ao = 0.78 + 0.22 * sin(float(x) * TAU / 12.0)
 				"ripple":
 					pat = sin(float(y) * TAU / 16.0 + nv * 3.0) * 0.22
+					ao = 0.88 + 0.12 * sin(float(y) * TAU / 16.0 + nv * 3.0)
 				_:
 					pat = 0.0
+					ao = 0.86 + nv * 0.14
 
 			var t := clampf(nv + pat * 0.5, 0.0, 1.0)
 			var c := col_b.lerp(col_a, t)
@@ -311,6 +440,8 @@ func _get_or_build_texture_pack(
 			var rv := clampf(rough_base + (0.5 - nv) * rough_var - pat * 0.1, 0.04, 0.99)
 			rough_bytes[idx] = clampi(int(rv * 255.0), 0, 255)
 
+			ao_bytes[idx] = clampi(int(clampf(ao * (0.90 + nv * 0.10), 0.30, 1.0) * 255.0), 0, 255)
+
 	var albedo_img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGB8, albedo_bytes)
 	albedo_img.generate_mipmaps()
 	var bump_img := Image.create_from_data(sz, sz, false, Image.FORMAT_L8, bump_bytes)
@@ -318,11 +449,14 @@ func _get_or_build_texture_pack(
 	bump_img.generate_mipmaps()
 	var rough_img := Image.create_from_data(sz, sz, false, Image.FORMAT_L8, rough_bytes)
 	rough_img.generate_mipmaps()
+	var ao_img := Image.create_from_data(sz, sz, false, Image.FORMAT_L8, ao_bytes)
+	ao_img.generate_mipmaps()
 
 	var pack := {
 		"albedo": ImageTexture.create_from_image(albedo_img),
 		"normal": ImageTexture.create_from_image(bump_img),
 		"roughness": ImageTexture.create_from_image(rough_img),
+		"ao": ImageTexture.create_from_image(ao_img),
 	}
 	_textures[tex_key] = pack
 	return pack
@@ -428,31 +562,51 @@ func get_sfx_stream(sfx_name: String) -> AudioStreamWAV:
 	return wav
 
 
+## Returns a cached looping procedural ambient AudioStreamWAV.
+func get_ambient_stream(amb_name: String) -> AudioStreamWAV:
+	var key := amb_name.to_lower().strip_edges()
+	if _ambient_streams.has(key):
+		return _ambient_streams[key]
+	var wav := _synth_ambient_loop(key)
+	_ambient_streams[key] = wav
+	return wav
+
+
+func _get_sfx_bus(key: String) -> String:
+	if key in ["ui_click", "ui", "ui_open", "ui_close", "mission_notify", "purchase_ok", "buy", "cash"]:
+		return "UI"
+	if key in ["engine_idle", "engine_rev", "brake", "tyre_screech", "horn", "siren", "door_open", "door_close", "indicator"]:
+		return "Vehicle"
+	if key in ["thunder", "splash"]:
+		return "Ambience"
+	return "SFX"
+
+
 ## Plays a procedural SFX at optional 3D world position (or 2D if Vector3.ZERO).
 func play_sfx(sfx_name: String, pos: Vector3 = Vector3.ZERO, volume_db: float = 0.0) -> void:
-	var stream := get_sfx_stream(sfx_name)
+	var key := sfx_name.to_lower().strip_edges()
+	var stream := get_sfx_stream(key)
 	if stream == null:
 		return
-	var gain := clampf(GameState.master_volume * GameState.sfx_volume, 0.0, 1.0)
-	if gain <= 0.005:
-		return
-	var final_db := volume_db + linear_to_db(gain)
+	var bus_name := _get_sfx_bus(key)
 	if pos == Vector3.ZERO:
 		if _sfx_2d_players.is_empty():
 			return
 		var p := _sfx_2d_players[_sfx_2d_idx % _sfx_2d_players.size()]
 		_sfx_2d_idx += 1
+		p.bus = bus_name
 		p.stream = stream
-		p.volume_db = final_db
+		p.volume_db = volume_db
 		p.play()
 	else:
 		if _sfx_3d_players.is_empty():
 			return
 		var p3 := _sfx_3d_players[_sfx_3d_idx % _sfx_3d_players.size()]
 		_sfx_3d_idx += 1
+		p3.bus = bus_name
 		p3.global_position = pos
 		p3.stream = stream
-		p3.volume_db = final_db
+		p3.volume_db = volume_db
 		p3.play()
 
 
@@ -576,6 +730,55 @@ func _synth_radio_loop(idx: int) -> AudioStreamWAV:
 	return _make_wav(buf, true)
 
 
+func _synth_ambient_loop(key: String) -> AudioStreamWAV:
+	var dur := 3.0
+	var n := int(dur * float(SAMPLE_RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng: int = absi(key.hash()) + 90125
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		rng = (rng * 1664525 + 1013904223) & 0x7FFFFFFF
+		var white := (float(rng % 2000) / 1000.0) - 1.0
+		lp = lp * 0.96 + white * 0.04
+		lp2 = lp2 * 0.85 + white * 0.15
+		var s := 0.0
+		match key:
+			"amb_city":
+				var hum := sin(TAU * 68.0 * t) * 0.06 + sin(TAU * 136.0 * t) * 0.025
+				s = lp * 0.34 + hum * (0.75 + 0.25 * sin(TAU * t / dur))
+			"amb_wind":
+				var gust := 0.55 + 0.45 * sin(TAU * t / dur)
+				s = lp2 * 0.28 * gust + lp * 0.18
+			"amb_rain":
+				s = white * 0.12 + lp2 * 0.28
+			"amb_birds":
+				var ph := fmod(t, 1.5)
+				var chirp := 0.0
+				if ph > 0.18 and ph < 0.32:
+					var u := (ph - 0.18) / 0.14
+					chirp = sin(TAU * (2400.0 + 950.0 * sin(u * PI)) * t) * sin(u * PI) * 0.14
+				elif ph > 0.38 and ph < 0.48:
+					var u2 := (ph - 0.38) / 0.10
+					chirp = sin(TAU * (2900.0 - 650.0 * u2) * t) * sin(u2 * PI) * 0.10
+				s = lp * 0.08 + chirp
+			"amb_interior":
+				s = sin(TAU * 60.0 * t) * 0.04 + lp * 0.09
+			"amb_shop":
+				s = sin(TAU * 120.0 * t) * 0.02 + lp * 0.12 + sin(TAU * 261.63 * t) * 0.015 * (0.5 + 0.5 * sin(TAU * t * 0.5))
+			_:
+				s = lp * 0.14
+		var edge := 1.0
+		if i < 660:
+			edge = float(i) / 660.0
+		elif i > n - 660:
+			edge = float(n - i) / 660.0
+		buf[i] = clampf(s * edge, -0.95, 0.95)
+	return _make_wav(buf, true)
+
+
 func _synth_sfx(key: String) -> AudioStreamWAV:
 	var dur := 0.22
 	match key:
@@ -595,10 +798,30 @@ func _synth_sfx(key: String) -> AudioStreamWAV:
 			dur = 1.15
 		"thunder":
 			dur = 1.40
-		"ui_click", "ui":
+		"ui_click", "ui", "indicator":
 			dur = 0.06
-		"pickup", "cash", "buy", "door", "enter":
-			dur = 0.26
+		"ui_open", "ui_close":
+			dur = 0.12
+		"footstep_concrete", "footstep_sand", "footstep_grass", "footstep_wood", "footstep_water":
+			dur = 0.13
+		"jump":
+			dur = 0.14
+		"land":
+			dur = 0.18
+		"reload":
+			dur = 0.36
+		"interact", "door_open", "door_close":
+			dur = 0.22
+		"engine_idle":
+			dur = 0.48
+		"engine_rev":
+			dur = 0.44
+		"brake", "tyre_screech":
+			dur = 0.34
+		"mission_notify":
+			dur = 0.48
+		"purchase_ok", "pickup", "cash", "buy", "door", "enter":
+			dur = 0.28
 		_:
 			dur = 0.20
 
@@ -623,15 +846,50 @@ func _synth_sfx(key: String) -> AudioStreamWAV:
 				s = noise * exp(-t * 22.0) * 0.70 + sin(TAU * (240.0 * exp(-t * 20.0) + 70.0) * t) * exp(-t * 18.0) * 0.50
 			"shotgun":
 				s = noise * exp(-t * 12.0) * 0.78 + sin(TAU * (140.0 * exp(-t * 14.0) + 42.0) * t) * exp(-t * 11.0) * 0.65
+			"reload":
+				var c1 := sin(TAU * 1350.0 * t) * exp(-t * 65.0) * 0.35
+				var c2 := sin(TAU * 980.0 * maxf(0.0, t - 0.14)) * exp(-maxf(0.0, t - 0.14) * 52.0) * (0.38 if t >= 0.14 else 0.0)
+				var c3 := noise * exp(-maxf(0.0, t - 0.24) * 48.0) * (0.28 if t >= 0.24 else 0.0)
+				s = c1 + c2 + c3
 			"melee", "punch":
 				s = sin(TAU * (120.0 * exp(-t * 18.0) + 48.0) * t) * exp(-t * 18.0) * 0.65 + noise * exp(-t * 32.0) * 0.25
 			"hit", "impact":
 				s = sin(TAU * 95.0 * t) * exp(-t * 26.0) * 0.55 + noise * exp(-t * 30.0) * 0.35
+			"footstep_concrete":
+				s = noise * exp(-t * 58.0) * 0.38 + sin(TAU * 140.0 * t) * exp(-t * 50.0) * 0.24
+			"footstep_sand":
+				s = noise * exp(-t * 24.0) * 0.26 * sin(minf(u * 4.0, 1.0) * PI * 0.5)
+			"footstep_grass":
+				s = noise * exp(-t * 32.0) * 0.22
+			"footstep_wood":
+				s = sin(TAU * 165.0 * t) * exp(-t * 40.0) * 0.38 + noise * exp(-t * 48.0) * 0.20
+			"footstep_water":
+				s = noise * exp(-t * 18.0) * 0.34 + sin(TAU * 280.0 * t) * exp(-t * 30.0) * 0.16
+			"jump":
+				s = sin(TAU * (120.0 + 140.0 * u) * t) * exp(-t * 18.0) * 0.25 + noise * exp(-t * 30.0) * 0.16
+			"land":
+				s = sin(TAU * (105.0 * exp(-t * 18.0) + 42.0) * t) * exp(-t * 20.0) * 0.45 + noise * exp(-t * 34.0) * 0.25
 			"explosion":
 				var sub := sin(TAU * (92.0 * exp(-t * 4.5) + 32.0) * t) * exp(-t * 3.8)
 				s = (sub * 0.7 + noise * exp(-t * 5.0) * 0.6) * (1.0 - smoothstep(0.75, 1.0, u))
 			"splash":
 				s = noise * sin(minf(u * 4.5, 1.0) * PI * 0.5) * exp(-t * 5.5) * 0.55
+			"engine_idle":
+				var fe := 56.0 + 8.0 * sin(u * TAU * 4.0)
+				s = (sin(TAU * fe * t) * 0.55 + sin(TAU * fe * 2.0 * t) * 0.28 + noise * 0.08) * 0.36
+			"engine_rev":
+				var fr := 72.0 + 95.0 * sin(u * PI)
+				s = (sin(TAU * fr * t) * 0.5 + sin(TAU * fr * 2.0 * t) * 0.28 + noise * 0.12) * 0.42
+			"brake":
+				s = sin(TAU * (1480.0 - 260.0 * u) * t) * 0.18 * (1.0 - u) + noise * exp(-t * 8.0) * 0.16
+			"tyre_screech":
+				s = (sin(TAU * (1180.0 + 80.0 * sin(t * 28.0)) * t) * 0.26 + noise * 0.24) * sin(u * PI)
+			"door_open":
+				s = sin(TAU * 220.0 * t) * exp(-t * 18.0) * 0.32 + noise * exp(-t * 26.0) * 0.20
+			"door_close":
+				s = sin(TAU * (110.0 * exp(-t * 22.0) + 48.0) * t) * exp(-t * 16.0) * 0.46 + noise * exp(-t * 36.0) * 0.22
+			"indicator":
+				s = sin(TAU * (760.0 if t < 0.028 else 540.0) * t) * exp(-t * 95.0) * 0.25
 			"horn":
 				var env := minf(t * 25.0, 1.0) * minf((dur - t) * 20.0, 1.0)
 				s = (sin(TAU * 349.23 * t) + sin(TAU * 440.0 * t) + 0.25 * sin(TAU * 698.46 * t)) * 0.24 * env
@@ -639,12 +897,19 @@ func _synth_sfx(key: String) -> AudioStreamWAV:
 				var freq := 680.0 + 260.0 * sin(u * TAU)
 				var env := minf(t * 14.0, 1.0) * minf((dur - t) * 14.0, 1.0)
 				s = sin(TAU * freq * t) * 0.35 * env
-			"pickup", "cash", "buy":
+			"pickup", "cash", "buy", "purchase_ok":
 				var f1 := 659.25 if t < 0.09 else 987.77
-				s = sin(TAU * f1 * t) * exp(-fmod(t, 0.09 if t < 0.09 else 0.17) * 14.0) * 0.42
-			"door", "enter":
+				s = sin(TAU * f1 * t) * exp(-fmod(t, 0.09 if t < 0.09 else 0.19) * 12.0) * 0.40
+			"mission_notify":
+				var fm := 523.25 if t < 0.14 else (659.25 if t < 0.28 else 783.99)
+				s = sin(TAU * fm * t) * exp(-fmod(t, 0.14) * 9.0) * 0.34
+			"interact", "door", "enter":
 				var fd := 440.0 if t < 0.1 else 587.33
-				s = sin(TAU * fd * t) * exp(-t * 12.0) * 0.35
+				s = sin(TAU * fd * t) * exp(-t * 12.0) * 0.34
+			"ui_open":
+				s = sin(TAU * (520.0 + 380.0 * u) * t) * exp(-t * 26.0) * 0.28
+			"ui_close":
+				s = sin(TAU * (780.0 - 340.0 * u) * t) * exp(-t * 26.0) * 0.26
 			"ui_click", "ui":
 				s = sin(TAU * 920.0 * t) * exp(-t * 85.0) * 0.30
 			"thunder":

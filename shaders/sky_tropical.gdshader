@@ -79,21 +79,21 @@ void sky() {
 	float horizon_curve = pow(1.0 - h, 2.8);
 	float low_band = pow(1.0 - h, 7.5);
 
-	vec3 day_zenith = vec3(0.10, 0.36, 0.80);
-	vec3 day_horizon = vec3(0.54, 0.80, 0.93);
+	vec3 day_zenith = vec3(0.08, 0.30, 0.72);
+	vec3 day_horizon = vec3(0.42, 0.68, 0.84);
 
-	vec3 sunset_zenith = vec3(0.10, 0.16, 0.38);
-	vec3 sunset_horizon = vec3(1.05, 0.45, 0.22);
-	vec3 sunset_gold = vec3(1.18, 0.72, 0.32);
+	vec3 sunset_zenith = vec3(0.11, 0.17, 0.38);
+	vec3 sunset_horizon = vec3(0.86, 0.44, 0.28);
+	vec3 sunset_gold = vec3(0.95, 0.64, 0.36);
 
-	vec3 night_zenith = vec3(0.007, 0.014, 0.038);
-	vec3 night_horizon = vec3(0.024, 0.052, 0.105);
+	vec3 night_zenith = vec3(0.007, 0.015, 0.042);
+	vec3 night_horizon = vec3(0.025, 0.056, 0.115);
 
 	vec3 zenith = mix(night_zenith, day_zenith, day_w);
-	zenith = mix(zenith, sunset_zenith, sunset_w * 0.78);
+	zenith = mix(zenith, sunset_zenith, sunset_w * 0.74);
 
 	vec3 horizon = mix(night_horizon, day_horizon, day_w);
-	horizon = mix(horizon, sunset_horizon, sunset_w * 0.88);
+	horizon = mix(horizon, sunset_horizon, sunset_w * 0.72);
 
 	vec3 sky_col = mix(zenith, horizon, horizon_curve);
 
@@ -101,18 +101,18 @@ void sky() {
 	vec2 dir_xz = normalize(dir.xz + vec2(0.0001));
 	vec2 sun_xz = normalize(sdir.xz + vec2(0.0001));
 	float az_align = max(dot(dir_xz, sun_xz), 0.0);
-	sky_col += sunset_gold * pow(az_align, 2.5) * low_band * sunset_w * 0.75;
+	sky_col += sunset_gold * pow(az_align, 3.0) * low_band * sunset_w * 0.52;
 
 	// Mie forward sun scatter & halo
 	float sun_dot = clamp(dot(dir, sdir), 0.0, 1.0);
-	vec3 sun_tint = mix(vec3(1.0, 0.48, 0.20), vec3(1.0, 0.95, 0.84), smoothstep(-0.02, 0.35, sun_elev));
+	vec3 sun_tint = mix(vec3(1.0, 0.58, 0.30), vec3(1.0, 0.96, 0.88), smoothstep(-0.02, 0.35, sun_elev));
 	float sun_vis = smoothstep(-0.06, 0.04, sun_elev) * (1.0 - storminess * 0.85);
-	sky_col += sun_tint * (pow(sun_dot, 10.0) * 0.36 + pow(sun_dot, 90.0) * 1.15) * sun_vis;
+	sky_col += sun_tint * (pow(sun_dot, 14.0) * 0.24 + pow(sun_dot, 110.0) * 0.85) * sun_vis;
 
 	// Sun disk above horizon
 	float horizon_clip = smoothstep(-0.02, 0.015, dir.y);
 	float sun_disk = smoothstep(0.99935, 0.99972, sun_dot) * horizon_clip;
-	sky_col += sun_tint * sun_disk * 8.0 * sun_vis;
+	sky_col += sun_tint * sun_disk * 5.8 * sun_vis;
 
 	// Stormy atmospheric tint before clouds
 	vec3 storm_zenith = vec3(0.11, 0.14, 0.19) * mix(0.25, 1.0, day_w);

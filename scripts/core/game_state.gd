@@ -52,7 +52,9 @@ var player_yaw: float = 0.0
 var money: int = 12500
 var health: float = 100.0
 var max_health: float = 100.0
-var armor: float = 50.0
+signal camera_mode_changed(mode: String)
+
+var armor: float = 0.0
 var max_armor: float = 100.0
 var stamina: float = 100.0
 var max_stamina: float = 100.0
@@ -63,6 +65,13 @@ var active_weapon: String = "pistol"
 var ammo_by_weapon: Dictionary = {
 	"fists": -1,
 	"pistol": 48,
+	"smg": 0,
+	"rifle": 0,
+	"shotgun": 0,
+}
+var mag_ammo_by_weapon: Dictionary = {
+	"fists": -1,
+	"pistol": 12,
 	"smg": 0,
 	"rifle": 0,
 	"shotgun": 0,
@@ -79,10 +88,12 @@ var wanted_evading: bool = false
 var wanted_heat: float = 0.0
 
 var owned_vehicles: Array[String] = ["sedan"]
+var vehicle_meta: Dictionary = {}
 var in_vehicle: bool = false
 var current_vehicle: Node = null
 var active_vehicle_ref: Node = null
 var radio_station: int = 0
+var camera_mode: String = "third_person"
 
 var time_of_day: float = 16.8
 var day_count: int = 1
@@ -104,7 +115,15 @@ var quality_preset: String = "Medium":
 var touch_enabled: bool = false
 var master_volume: float = 0.85
 var music_volume: float = 0.70
+var radio_volume: float:
+	get:
+		return music_volume
+	set(v):
+		music_volume = clampf(v, 0.0, 1.0)
 var sfx_volume: float = 0.85
+var ambience_volume: float = 0.75
+var vehicle_volume: float = 0.80
+var ui_volume: float = 0.75
 
 var in_menu: bool = true
 var is_paused: bool = false
@@ -112,6 +131,8 @@ var in_interior: bool = false
 var active_shop_id: String = ""
 var exterior_pos: Vector3 = CityData.SPAWN_POS
 var exterior_yaw: float = 0.0
+
+var active_mission_stage: int = 0
 
 var mission_index: int = 0
 var missions_completed: int = 0
@@ -399,7 +420,37 @@ func clear_waypoint() -> void:
 	custom_waypoint = Vector3.ZERO
 
 
+func set_camera_mode(mode: String) -> void:
+	var m := "first_person" if mode == "first_person" else "third_person"
+	if camera_mode != m:
+		camera_mode = m
+		camera_mode_changed.emit(camera_mode)
+
+
+func toggle_camera_mode() -> String:
+	set_camera_mode("first_person" if camera_mode == "third_person" else "third_person")
+	return camera_mode
+
+
+func apply_audio_volumes() -> void:
+	var bus_map := {
+		"Master": master_volume,
+		"Music": music_volume,
+		"SFX": sfx_volume,
+		"Ambience": ambience_volume,
+		"Vehicle": vehicle_volume,
+		"UI": ui_volume,
+	}
+	for bname in bus_map.keys():
+		var idx := AudioServer.get_bus_index(String(bname))
+		if idx >= 0:
+			var lin := clampf(float(bus_map[bname]), 0.0, 1.0)
+			AudioServer.set_bus_mute(idx, lin <= 0.005)
+			AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(lin, 0.001)))
+
+
 func emit_settings() -> void:
+	apply_audio_volumes()
 	settings_changed.emit()
 
 
@@ -411,10 +462,14 @@ func reset_new_game() -> void:
 	hair_color = Color("#1d1612")
 	player_pos = CityData.SPAWN_POS
 	player_yaw = 0.0
+	exterior_pos = CityData.SPAWN_POS
+	exterior_yaw = 0.0
+	in_interior = false
+	active_shop_id = ""
 	money = 12500
 	health = 100.0
 	max_health = 100.0
-	armor = 50.0
+	armor = 0.0
 	max_armor = 100.0
 	stamina = 100.0
 	max_stamina = 100.0
@@ -422,19 +477,23 @@ func reset_new_game() -> void:
 	owned_weapons = ["fists", "pistol"]
 	active_weapon = "pistol"
 	ammo_by_weapon = {"fists": -1, "pistol": 48, "smg": 0, "rifle": 0, "shotgun": 0}
+	mag_ammo_by_weapon = {"fists": -1, "pistol": 12, "smg": 0, "rifle": 0, "shotgun": 0}
 	inventory = {"medkit": 1, "armor_plate": 1, "energy_drink": 2, "snacks": 0}
 	wanted_stars = 0
 	wanted_evading = false
 	wanted_heat = 0.0
 	owned_vehicles = ["sedan"]
+	vehicle_meta = {}
 	in_vehicle = false
 	current_vehicle = null
+	active_vehicle_ref = null
 	radio_station = 0
 	time_of_day = 16.8
 	day_count = 1
 	weather = "clear"
 	mission_index = 0
 	missions_completed = 0
+	active_mission_stage = 0
 	active_mission_info = {}
 	active_job_info = {}
 	clear_waypoint()
@@ -472,8 +531,12 @@ func to_save_dict() -> Dictionary:
 		"owned_weapons": owned_weapons.duplicate(),
 		"active_weapon": active_weapon,
 		"ammo_by_weapon": ammo_by_weapon.duplicate(true),
+		"mag_ammo_by_weapon": mag_ammo_by_weapon.duplicate(true),
 		"inventory": inventory.duplicate(true),
 		"owned_vehicles": owned_vehicles.duplicate(),
+		"vehicle_meta": vehicle_meta.duplicate(true),
+		"radio_station": radio_station,
+		"camera_mode": camera_mode,
 		"time_of_day": time_of_day,
 		"day_count": day_count,
 		"weather": weather,
@@ -482,8 +545,12 @@ func to_save_dict() -> Dictionary:
 		"master_volume": master_volume,
 		"music_volume": music_volume,
 		"sfx_volume": sfx_volume,
+		"ambience_volume": ambience_volume,
+		"vehicle_volume": vehicle_volume,
+		"ui_volume": ui_volume,
 		"mission_index": mission_index,
 		"missions_completed": missions_completed,
+		"active_mission_stage": active_mission_stage,
 	}
 
 
@@ -494,49 +561,79 @@ func from_save_dict(d: Dictionary) -> void:
 	outfit_id = String(d.get("outfit_id", "coastal"))
 	owned_outfits.clear()
 	for o in d.get("owned_outfits", ["coastal"]):
-		owned_outfits.append(String(o))
+		var os := String(o)
+		if CityData.OUTFITS.has(os) and not owned_outfits.has(os):
+			owned_outfits.append(os)
+	if not CityData.OUTFITS.has(outfit_id):
+		outfit_id = "coastal"
 	if not owned_outfits.has(outfit_id):
 		owned_outfits.append(outfit_id)
 	hair_style = String(d.get("hair_style", "Fade"))
+	if not (hair_style in CityData.HAIR_STYLES):
+		hair_style = "Fade"
 	hair_color = Color("#" + String(d.get("hair_color", "1d1612")).trim_prefix("#"))
 
-	var p_arr: Array = d.get("player_pos", [CityData.SPAWN_POS.x, CityData.SPAWN_POS.y, CityData.SPAWN_POS.z])
-	if p_arr.size() >= 3:
-		player_pos = Vector3(float(p_arr[0]), float(p_arr[1]), float(p_arr[2]))
+	var p_arr: Variant = d.get("player_pos", [CityData.SPAWN_POS.x, CityData.SPAWN_POS.y, CityData.SPAWN_POS.z])
+	if p_arr is Array and (p_arr as Array).size() >= 3:
+		var pa := p_arr as Array
+		player_pos = Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
 	player_yaw = float(d.get("player_yaw", 0.0))
 	exterior_pos = player_pos
 	exterior_yaw = player_yaw
 	in_interior = false
 	active_shop_id = ""
 
-	money = int(d.get("money", 12500))
+	money = maxi(0, int(d.get("money", 12500)))
 	health = clampf(float(d.get("health", 100.0)), 1.0, max_health)
-	armor = clampf(float(d.get("armor", 50.0)), 0.0, max_armor)
+	armor = clampf(float(d.get("armor", 0.0)), 0.0, max_armor)
 	stamina = clampf(float(d.get("stamina", 100.0)), 0.0, max_stamina)
 	is_dead = false
 
 	owned_weapons.clear()
 	for w in d.get("owned_weapons", ["fists", "pistol"]):
-		owned_weapons.append(String(w))
+		var ws := String(w)
+		if CityData.WEAPONS.has(ws) and not owned_weapons.has(ws):
+			owned_weapons.append(ws)
 	if not owned_weapons.has("fists"):
 		owned_weapons.insert(0, "fists")
 	active_weapon = String(d.get("active_weapon", "pistol"))
 	if not owned_weapons.has(active_weapon):
 		active_weapon = owned_weapons[0]
 
-	var saved_ammo: Dictionary = d.get("ammo_by_weapon", {})
-	for wk in ammo_by_weapon.keys():
-		if saved_ammo.has(wk):
-			ammo_by_weapon[wk] = int(saved_ammo[wk])
+	var saved_ammo: Variant = d.get("ammo_by_weapon", {})
+	if saved_ammo is Dictionary:
+		for wk in ammo_by_weapon.keys():
+			if (saved_ammo as Dictionary).has(wk):
+				ammo_by_weapon[wk] = int((saved_ammo as Dictionary)[wk])
 
-	var saved_inv: Dictionary = d.get("inventory", {})
-	for ik in inventory.keys():
-		if saved_inv.has(ik):
-			inventory[ik] = int(saved_inv[ik])
+	var saved_mag: Variant = d.get("mag_ammo_by_weapon", {})
+	for wk in mag_ammo_by_weapon.keys():
+		if saved_mag is Dictionary and (saved_mag as Dictionary).has(wk):
+			mag_ammo_by_weapon[wk] = int((saved_mag as Dictionary)[wk])
+		else:
+			var msz := int(CityData.WEAPONS.get(wk, {}).get("mag_size", 0))
+			mag_ammo_by_weapon[wk] = -1 if wk == "fists" else mini(msz, int(ammo_by_weapon.get(wk, 0)))
+
+	var saved_inv: Variant = d.get("inventory", {})
+	if saved_inv is Dictionary:
+		for ik in inventory.keys():
+			if (saved_inv as Dictionary).has(ik):
+				inventory[ik] = maxi(0, int((saved_inv as Dictionary)[ik]))
 
 	owned_vehicles.clear()
 	for v in d.get("owned_vehicles", ["sedan"]):
-		owned_vehicles.append(String(v))
+		var vs := String(v)
+		if CityData.VEHICLE_SPECS.has(vs) and not owned_vehicles.has(vs):
+			owned_vehicles.append(vs)
+	if owned_vehicles.is_empty():
+		owned_vehicles.append("sedan")
+
+	var smeta: Variant = d.get("vehicle_meta", {})
+	vehicle_meta = (smeta as Dictionary).duplicate(true) if smeta is Dictionary else {}
+	radio_station = posmod(int(d.get("radio_station", 0)), RADIO_STATIONS.size())
+	var cm := String(d.get("camera_mode", camera_mode))
+	if cm == "third_person" or cm == "first_person":
+		camera_mode = cm
 
 	time_of_day = fmod(maxf(float(d.get("time_of_day", 16.8)), 0.0), 24.0)
 	day_count = maxi(1, int(d.get("day_count", 1)))
@@ -548,12 +645,17 @@ func from_save_dict(d: Dictionary) -> void:
 	master_volume = clampf(float(d.get("master_volume", 0.85)), 0.0, 1.0)
 	music_volume = clampf(float(d.get("music_volume", 0.70)), 0.0, 1.0)
 	sfx_volume = clampf(float(d.get("sfx_volume", 0.85)), 0.0, 1.0)
-	mission_index = maxi(0, int(d.get("mission_index", 0)))
-	missions_completed = maxi(0, int(d.get("missions_completed", 0)))
+	ambience_volume = clampf(float(d.get("ambience_volume", 0.75)), 0.0, 1.0)
+	vehicle_volume = clampf(float(d.get("vehicle_volume", 0.80)), 0.0, 1.0)
+	ui_volume = clampf(float(d.get("ui_volume", 0.75)), 0.0, 1.0)
+	mission_index = clampi(int(d.get("mission_index", 0)), 0, 9)
+	missions_completed = clampi(int(d.get("missions_completed", 0)), 0, 10)
+	active_mission_stage = maxi(0, int(d.get("active_mission_stage", 0)))
 	wanted_stars = 0
 	wanted_evading = false
 	wanted_heat = 0.0
 
+	apply_audio_volumes()
 	current_district = CityData.get_district(player_pos.x, player_pos.z)
 	money_changed.emit(money)
 	health_changed.emit(health, max_health)

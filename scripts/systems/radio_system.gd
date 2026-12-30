@@ -12,6 +12,7 @@ func _ready() -> void:
 	add_to_group("radio_system")
 	_player = AudioStreamPlayer.new()
 	_player.name = "VehicleRadioPlayer"
+	_player.bus = "Music"
 	add_child(_player)
 
 	if GameState:
@@ -25,6 +26,12 @@ func _ready() -> void:
 			GameState.game_mode_changed.connect(_on_mode_changed)
 
 	_sync_volume()
+
+
+func _exit_tree() -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.stop()
+		_player.stream = null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -58,8 +65,8 @@ func _on_mode_changed(_in_menu: bool, _paused: bool) -> void:
 func _sync_volume() -> void:
 	if not _player or not GameState:
 		return
-	var vol := clampf(GameState.music_volume * GameState.master_volume, 0.0, 1.0)
-	_player.volume_db = linear_to_db(maxf(vol * 0.55, 0.0005))
+	# Music/Master bus attenuation is handled by AudioServer via GameState.apply_audio_volumes()
+	_player.volume_db = -5.2
 
 
 func _refresh_playback() -> void:

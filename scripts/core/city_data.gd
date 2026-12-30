@@ -15,6 +15,48 @@ const COAST_X: float = 355.0
 const BAY_Z: float = 535.0
 const SPAWN_POS: Vector3 = Vector3(24.0, 0.0, 24.0)
 
+# Canonical world landmark rectangles (shared across Terrain, Buildings, AI & UI Maps)
+const BOARDWALK_RECT := Rect2(337.0, 90.0, 10.0, 230.0)
+const OCEAN_PIER_RECT := Rect2(347.0, 205.75, 84.0, 8.5)
+const OCEAN_PIER_PAVILION_RECT := Rect2(413.0, 196.0, 18.0, 28.0)
+const PORT_SEAWALL_RECT := Rect2(-265.0, 492.0, 430.0, 14.0)
+const PORT_DOCK_RECTS: Array[Rect2] = [
+	Rect2(-199.0, 504.0, 18.0, 56.0),
+	Rect2(-57.0, 504.0, 18.0, 56.0),
+	Rect2(13.0, 504.0, 18.0, 56.0),
+]
+const MARINA_RECT := Rect2(166.5, 491.0, 165.0, 90.0)
+const MARINA_MAIN_PIER_RECT := Rect2(245.7, 508.0, 4.6, 70.0)
+const HIGHWAY_RECT := Rect2(268.0, -430.0, 24.0, 390.0)
+const OUTER_CAY_ROADS: Array[Dictionary] = [
+	{"from": Vector2(-120.0, 680.0), "to": Vector2(-120.0, 758.0), "width": 16.0},
+	{"from": Vector2(80.0, 680.0), "to": Vector2(80.0, 758.0), "width": 16.0},
+	{"from": Vector2(-120.0, 758.0), "to": Vector2(80.0, 758.0), "width": 16.0},
+]
+const SECONDARY_ROADS: Array[Dictionary] = [
+	# Residential loop lanes in Palms Suburbs & commercial access drives
+	{"from": Vector2(-220.0, -320.0), "to": Vector2(-220.0, -120.0), "width": 10.0, "kind": "residential"},
+	{"from": Vector2(-420.0, -320.0), "to": Vector2(-420.0, -120.0), "width": 10.0, "kind": "residential"},
+	{"from": Vector2(-120.0, -420.0), "to": Vector2(-320.0, -420.0), "width": 10.0, "kind": "residential"},
+	{"from": Vector2(80.0, -220.0), "to": Vector2(280.0, -220.0), "width": 11.0, "kind": "commercial"},
+	{"from": Vector2(-120.0, 380.0), "to": Vector2(80.0, 380.0), "width": 11.0, "kind": "industrial"},
+]
+const PARKS: Array[Dictionary] = [
+	{"id": "central_plaza", "name": "Solara Civic Plaza", "rect": Rect2(-52.0, -42.0, 96.0, 98.0), "kind": "plaza"},
+	{"id": "palms_rec", "name": "Palms Recreation Park", "rect": Rect2(-294.0, -294.0, 148.0, 148.0), "kind": "recreation"},
+	{"id": "old_town_square", "name": "Old Town Courtyard", "rect": Rect2(-290.0, 118.0, 70.0, 62.0), "kind": "park"},
+	{"id": "harbor_promenade", "name": "Bayview Promenade", "rect": Rect2(174.0, 384.0, 144.0, 92.0), "kind": "waterfront"},
+]
+const PARKING_LOTS: Array[Dictionary] = [
+	{"id": "dt_garage_lot", "name": "Downtown Parking Plaza", "rect": Rect2(14.0, -96.0, 56.0, 34.0)},
+	{"id": "mall_lot", "name": "Solara Mall Parking", "rect": Rect2(108.0, 142.0, 64.0, 44.0)},
+	{"id": "port_lot", "name": "Port Freight Staging", "rect": Rect2(-104.0, 358.0, 80.0, 46.0)},
+	{"id": "beach_lot", "name": "Coral Beach Lot", "rect": Rect2(296.0, 224.0, 24.0, 48.0)},
+]
+
+# Dynamic runtime building footprint registry populated by BuildingFactory.build_world()
+var _building_footprints: Array[Dictionary] = []
+
 const COLORS: Dictionary = {
 	"obsidian": Color("#0c1218"),
 	"panel": Color("#131d27"),
@@ -152,6 +194,10 @@ const SHOPS: Array[Dictionary] = [
 			{"id": "style_buzz", "name": "Street Buzz", "price": 70, "hair_style": "Buzz", "desc": "Low-maintenance close crop"},
 			{"id": "dye_amber", "name": "Sunset Amber Tint", "price": 140, "hair_color": Color("#b87333"), "desc": "Warm sunlit copper dye"},
 			{"id": "dye_obsidian", "name": "Midnight Obsidian", "price": 100, "hair_color": Color("#1b1716"), "desc": "Deep natural black"},
+			{"id": "dye_espresso", "name": "Roasted Espresso", "price": 110, "hair_color": Color("#3a251c"), "desc": "Rich warm dark brown"},
+			{"id": "dye_platinum", "name": "Coastal Platinum", "price": 180, "hair_color": Color("#dfd8c8"), "desc": "Sun-bleached silver blonde"},
+			{"id": "dye_crimson", "name": "Coral Crimson", "price": 170, "hair_color": Color("#8b2e2e"), "desc": "Deep sunset crimson tint"},
+			{"id": "dye_teal", "name": "Lagoon Teal", "price": 175, "hair_color": Color("#3b8a8d"), "desc": "Coastal electric teal streak"},
 		],
 	},
 	{
@@ -165,7 +211,9 @@ const SHOPS: Array[Dictionary] = [
 		"items": [
 			{"id": "bike", "name": "Costa 600 Moto", "price": 3200, "vehicle_type": "bike", "desc": "Agile twin-cylinder coastal sportbike"},
 			{"id": "sedan", "name": "Solara Sedan", "price": 4500, "vehicle_type": "sedan", "desc": "Balanced four-door daily cruiser"},
+			{"id": "suv", "name": "Palma Explorer SUV", "price": 7600, "vehicle_type": "suv", "desc": "Spacious all-weather family SUV"},
 			{"id": "truck", "name": "Manglar Hauler", "price": 6800, "vehicle_type": "truck", "desc": "High-torque heavy utility pickup"},
+			{"id": "van", "name": "Harbor Crew Van", "price": 5400, "vehicle_type": "van", "desc": "Full-size coastal utility van"},
 			{"id": "boat", "name": "Solara Interceptor Boat", "price": 9500, "vehicle_type": "boat", "desc": "Fast V-hull craft moored at Bayview Marina"},
 			{"id": "sports", "name": "Dorado GT Coupe", "price": 12000, "vehicle_type": "sports", "desc": "High-speed coastal grand tourer"},
 		],
@@ -217,6 +265,21 @@ const SHOPS: Array[Dictionary] = [
 			{"id": "refill_stash", "name": "Stash Medkit & Ammo", "price": 150, "desc": "Top up pistol ammo & emergency medkit"},
 		],
 	},
+	{
+		"id": "petrol_station",
+		"category": "petrol_station",
+		"name": "Solara Fuel & Mart",
+		"x": 182.0,
+		"z": -222.0,
+		"yaw": PI * 0.5,
+		"color": Color("#e0a458"),
+		"items": [
+			{"id": "refuel_full", "name": "Full Tank Refuel (93 Octane)", "price": 85, "fuel_amount": 150.0, "desc": "Refills your active or parked vehicle tank to 100%"},
+			{"id": "refuel_half", "name": "Quick Splash (+50% Fuel)", "price": 45, "fuel_amount": 60.0, "desc": "Fast top-up at the pump"},
+			{"id": "energy_drink", "name": "Solara Surge Drink", "price": 45, "inv_id": "energy_drink", "desc": "Cold drink from station cooler (+100 Stamina)"},
+			{"id": "snacks", "name": "Highway Snack Pack", "price": 30, "inv_id": "snacks", "desc": "Travel snack (+20 Health & +30 Stamina)"},
+		],
+	},
 ]
 
 const VEHICLE_SPECS: Dictionary = {
@@ -230,10 +293,30 @@ const VEHICLE_SPECS: Dictionary = {
 		"grip": 0.96, "mass": 1280.0, "length": 4.3, "width": 1.92, "height": 1.24,
 		"hull_max": 90.0, "fuel_cap": 95.0, "price": 12000, "is_watercraft": false,
 	},
+	"suv": {
+		"id": "suv", "name": "Palma Explorer SUV", "max_speed": 30.0, "accel": 14.5, "brake": 24.0,
+		"grip": 0.89, "mass": 2150.0, "length": 4.85, "width": 2.02, "height": 1.82,
+		"hull_max": 140.0, "fuel_cap": 120.0, "price": 7600, "is_watercraft": false,
+	},
 	"truck": {
 		"id": "truck", "name": "Manglar Hauler", "max_speed": 26.0, "accel": 12.0, "brake": 22.0,
 		"grip": 0.85, "mass": 2400.0, "length": 5.3, "width": 2.1, "height": 1.95,
 		"hull_max": 150.0, "fuel_cap": 130.0, "price": 6800, "is_watercraft": false,
+	},
+	"van": {
+		"id": "van", "name": "Harbor Crew Van", "max_speed": 27.0, "accel": 12.5, "brake": 22.0,
+		"grip": 0.86, "mass": 2100.0, "length": 5.1, "width": 2.02, "height": 2.15,
+		"hull_max": 135.0, "fuel_cap": 115.0, "price": 5400, "is_watercraft": false,
+	},
+	"delivery": {
+		"id": "delivery", "name": "Solara Cargo Box", "max_speed": 24.0, "accel": 10.5, "brake": 20.0,
+		"grip": 0.83, "mass": 3200.0, "length": 5.9, "width": 2.22, "height": 2.65,
+		"hull_max": 175.0, "fuel_cap": 145.0, "price": 0, "is_watercraft": false,
+	},
+	"bus": {
+		"id": "bus", "name": "Bayline Transit Bus", "max_speed": 22.0, "accel": 8.5, "brake": 19.0,
+		"grip": 0.82, "mass": 8500.0, "length": 9.8, "width": 2.48, "height": 2.95,
+		"hull_max": 260.0, "fuel_cap": 210.0, "price": 0, "is_watercraft": false,
 	},
 	"bike": {
 		"id": "bike", "name": "Costa 600 Moto", "max_speed": 42.0, "accel": 26.0, "brake": 30.0,
@@ -261,6 +344,7 @@ const VEHICLE_SPECS: Dictionary = {
 		"hull_max": 220.0, "fuel_cap": 140.0, "price": 0, "is_watercraft": false,
 	},
 }
+const VEHICLES: Dictionary = VEHICLE_SPECS
 
 const WEAPONS: Dictionary = {
 	"fists": {
@@ -315,22 +399,38 @@ const OUTFITS: Dictionary = {
 	"coastal": {
 		"id": "coastal", "name": "Coastal Linen",
 		"top": Color("#f0eadc"), "bottom": Color("#2d4a5a"), "accent": Color("#e0a458"), "shoes": Color("#e4ded2"),
+		"top_style": "shirt", "bottom_style": "trousers", "shoe_style": "sneakers",
 		"price": 250,
 	},
 	"street": {
 		"id": "street", "name": "Solara Street",
 		"top": Color("#d96b52"), "bottom": Color("#1b222c"), "accent": Color("#f4efe6"), "shoes": Color("#262930"),
+		"top_style": "jacket", "bottom_style": "jeans", "shoe_style": "sneakers",
 		"price": 320,
 	},
 	"tactical": {
 		"id": "tactical", "name": "Night Tactical",
 		"top": Color("#263038"), "bottom": Color("#161c22"), "accent": Color("#4ba3a6"), "shoes": Color("#12161a"),
+		"top_style": "jacket", "bottom_style": "trousers", "shoe_style": "boots",
 		"price": 680,
 	},
 	"resort": {
 		"id": "resort", "name": "Sunset Resort",
 		"top": Color("#4ba3a6"), "bottom": Color("#dcd3be"), "accent": Color("#d96b52"), "shoes": Color("#8c6239"),
+		"top_style": "tshirt", "bottom_style": "trousers", "shoe_style": "sneakers",
 		"price": 420,
+	},
+	"athletic": {
+		"id": "athletic", "name": "Bayview Hoodie",
+		"top": Color("#3b556e"), "bottom": Color("#232c37"), "accent": Color("#e0a458"), "shoes": Color("#f0eadc"),
+		"top_style": "hoodie", "bottom_style": "jeans", "shoe_style": "sneakers",
+		"price": 360,
+	},
+	"exec": {
+		"id": "exec", "name": "Dorado Executive",
+		"top": Color("#242b34"), "bottom": Color("#181e26"), "accent": Color("#d8c8a8"), "shoes": Color("#191716"),
+		"top_style": "jacket", "bottom_style": "trousers", "shoe_style": "boots",
+		"price": 540,
 	},
 }
 
@@ -434,7 +534,12 @@ static func get_ground_height(x: float, z: float) -> float:
 		var iz := minf(_smoothstep(625.0, 665.0, z), 1.0 - _smoothstep(790.0, 835.0, z))
 		var island_w := ix * iz
 		if island_w > 0.001:
-			var cay_h := 0.8 + 0.14 * sin(x * 0.024) * cos(z * 0.024)
+			var on_cay_road := (
+				(absf(z - 758.0) < 12.0 and x >= -134.0 and x <= 94.0)
+				or (z >= 675.0 and z <= 770.0 and (absf(x - 80.0) < 12.0 or absf(x + 120.0) < 12.0))
+			)
+			var bump := 0.0 if on_cay_road else 0.14 * sin(x * 0.024) * cos(z * 0.024)
+			var cay_h := 0.8 + bump
 			h = lerpf(h, cay_h, island_w)
 
 	# 7. Mangrove Swamps (x < -340, z > 320) dipping gently to -1.6..-0.3 with dry islets
@@ -548,3 +653,139 @@ static func get_traffic_signal(rx: float, rz: float, sim_time: float) -> Diction
 		ns = "red"
 		ew = "yellow"
 	return {"ns": ns, "ew": ew, "phase_t": t}
+
+
+## Canonical exterior & interior coordinates for a shop venue (safe >= 4.0m spawn-to-exit separation).
+static func get_shop_layout(shop_id: String) -> Dictionary:
+	var idx := -1
+	var shop: Dictionary = {}
+	for i in range(SHOPS.size()):
+		if String(SHOPS[i].get("id", "")) == shop_id:
+			idx = i
+			shop = SHOPS[i]
+			break
+	if shop.is_empty():
+		return {}
+	var yaw := float(shop.get("yaw", 0.0))
+	var bsize := Vector3(14.0, 5.4, 12.0)
+	var room_w := 16.0
+	var room_d := 14.0
+	if shop_id == "dealer":
+		bsize = Vector3(22.0, 6.2, 16.0)
+		room_w = 24.0
+		room_d = 18.0
+	elif shop_id == "petrol_station":
+		bsize = Vector3(18.0, 5.6, 12.0)
+	elif shop_id == "market":
+		bsize = Vector3(16.0, 5.4, 14.0)
+		room_w = 18.0
+		room_d = 16.0
+	var door_pos := Vector3(float(shop["x"]), get_drive_height(float(shop["x"]), float(shop["z"])), float(shop["z"]))
+	var interior_origin := Vector3(2200.0 + float(idx) * 90.0, 0.0, 0.0)
+	var spawn_z := room_d * 0.5 - 3.6
+	var exit_z := room_d * 0.5 - 0.35
+	if shop_id == "dealer":
+		spawn_z = room_d * 0.5 - 4.2
+		exit_z = room_d * 0.5 - 0.45
+	return {
+		"id": shop_id,
+		"name": String(shop.get("name", shop_id)),
+		"category": String(shop.get("category", shop_id)),
+		"pos": door_pos,
+		"yaw": yaw,
+		"building_size": bsize,
+		"doorway_pos": door_pos,
+		"interior_pos": interior_origin,
+		"room_size": Vector3(room_w, 5.2, room_d),
+		"interior_spawn": interior_origin + Vector3(0.0, 0.08, spawn_z),
+		"exit_pos": interior_origin + Vector3(0.0, 0.08, exit_z),
+	}
+
+
+func register_building_footprints(records: Array) -> void:
+	_building_footprints.clear()
+	for r in records:
+		if r is Dictionary:
+			_building_footprints.append((r as Dictionary).duplicate())
+
+
+func get_building_footprints() -> Array[Dictionary]:
+	return _building_footprints
+
+
+func clear_building_footprints() -> void:
+	_building_footprints.clear()
+
+
+func is_point_in_building(x: float, z: float, pad: float = 0.0) -> bool:
+	for rec in _building_footprints:
+		var c: Vector3 = rec.get("center", rec.get("pos", Vector3.ZERO))
+		var sz: Vector3 = rec.get("size", Vector3.ZERO)
+		var yaw := float(rec.get("yaw", 0.0))
+		var dx := x - c.x
+		var dz := z - c.z
+		var ca := cos(-yaw)
+		var sa := sin(-yaw)
+		var lx := dx * ca - dz * sa
+		var lz := dx * sa + dz * ca
+		if absf(lx) <= sz.x * 0.5 + pad and absf(lz) <= sz.z * 0.5 + pad:
+			return true
+	return false
+
+
+## Finds shortest road-network polyline via A* across ROAD_XS x ROAD_ZS intersections + Harbor Bridges.
+static func compute_road_path(from_xz: Vector2, to_xz: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var nx := ROAD_XS.size()
+	var nz := ROAD_ZS.size()
+	var nodes: Array[Vector2] = []
+	for rz in ROAD_ZS:
+		for rx in ROAD_XS:
+			nodes.append(Vector2(rx, rz))
+	# Add Outer Cay bridge nodes at z=758 (x=-120, x=80)
+	var cay_w := nodes.size()
+	nodes.append(Vector2(-120.0, 758.0))
+	var cay_e := nodes.size()
+	nodes.append(Vector2(80.0, 758.0))
+
+	var astar := AStar2D.new()
+	for i in range(nodes.size()):
+		astar.add_point(i, nodes[i])
+	for zi in range(nz):
+		for xi in range(nx):
+			var id := zi * nx + xi
+			if xi + 1 < nx:
+				astar.connect_points(id, id + 1)
+			if zi + 1 < nz:
+				astar.connect_points(id, id + nx)
+	# Bridge connections from z=480 (zi = nz - 1) to Outer Cay
+	var west_south_id := (nz - 1) * nx + ROAD_XS.find(-120.0)
+	var east_south_id := (nz - 1) * nx + ROAD_XS.find(80.0)
+	if west_south_id >= 0:
+		astar.connect_points(west_south_id, cay_w)
+	if east_south_id >= 0:
+		astar.connect_points(east_south_id, cay_e)
+	astar.connect_points(cay_w, cay_e)
+
+	var start_id := astar.get_closest_point(from_xz)
+	var end_id := astar.get_closest_point(to_xz)
+	var ids := astar.get_id_path(start_id, end_id)
+	out.append(from_xz)
+	for pid in ids:
+		out.append(nodes[pid])
+	if to_xz.distance_to(out[out.size() - 1]) > 1.0:
+		out.append(to_xz)
+	return out
+
+
+## Nudges coordinates off active road lanes onto the nearest clear sidewalk/plaza edge.
+static func get_safe_offroad_pos(x: float, z: float, min_road_dist: float = 10.5) -> Vector3:
+	var sx := x
+	var sz := z
+	for rx in ROAD_XS:
+		if absf(sx - rx) < min_road_dist:
+			sx = rx + (min_road_dist + 1.0 if sx >= rx else -(min_road_dist + 1.0))
+	for rz in ROAD_ZS:
+		if absf(sz - rz) < min_road_dist:
+			sz = rz + (min_road_dist + 1.0 if sz >= rz else -(min_road_dist + 1.0))
+	return Vector3(sx, get_drive_height(sx, sz), sz)

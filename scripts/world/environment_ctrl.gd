@@ -27,6 +27,7 @@ var _thunder_pending: float = -1.0
 var _probe_refresh_accum: float = 0.0
 var _probe_rr_idx: int = 0
 var _last_preset: String = ""
+var _last_lamp_factor: float = 0.0
 var _current_rain_base_count: int = 650
 var _rng := RandomNumberGenerator.new()
 
@@ -56,9 +57,23 @@ func _process(delta: float) -> void:
 	_update_probes_periodic(delta)
 
 
+func get_night_light_factor() -> float:
+	return _last_lamp_factor
+
+
+func _sync_water_shader_mode(wm: ShaderMaterial) -> void:
+	if not is_instance_valid(wm):
+		return
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var detail := 0.0 if _last_preset == "Low" else (0.5 if _last_preset == "Medium" else (0.8 if _last_preset == "High" else 1.0))
+	wm.set_shader_parameter("is_gles3", is_gles3)
+	wm.set_shader_parameter("detail_level", detail)
+
+
 func register_water_material(mat: ShaderMaterial) -> void:
 	if mat != null and not _water_mats.has(mat):
 		_water_mats.append(mat)
+		_sync_water_shader_mode(mat)
 
 
 func register_foliage_material(mat: ShaderMaterial) -> void:
@@ -79,6 +94,9 @@ func refresh_reflection_probes() -> void:
 func apply_quality_preset(preset_name: String) -> void:
 	var p: Dictionary = CityData.QUALITY_PRESETS.get(preset_name, CityData.QUALITY_PRESETS["Medium"])
 	_last_preset = preset_name
+
+	for wm in _water_mats:
+		_sync_water_shader_mode(wm)
 
 	var vp := get_viewport()
 	if vp != null:
@@ -146,33 +164,33 @@ func _setup_world_environment() -> void:
 	env.sky = sky
 
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_color = Color(0.54, 0.64, 0.74)
-	env.ambient_light_sky_contribution = 0.58
-	env.ambient_light_energy = 1.08
+	env.ambient_light_color = Color(0.50, 0.60, 0.72)
+	env.ambient_light_sky_contribution = 0.56
+	env.ambient_light_energy = 0.78
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	# ACES Filmic tonemapping
+	# ACES Filmic tonemapping (balanced contrast without whiteout)
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.04
-	env.tonemap_white = 4.5
+	env.tonemap_exposure = 0.96
+	env.tonemap_white = 5.2
 
-	# Soft subtle tropical bloom
+	# Subtle glare bloom (no washout on bright stone/sand)
 	env.glow_enabled = true
-	env.glow_intensity = 0.36
-	env.glow_strength = 0.65
-	env.glow_bloom = 0.14
-	env.glow_hdr_threshold = 1.15
+	env.glow_intensity = 0.28
+	env.glow_strength = 0.52
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.35
 	env.glow_hdr_scale = 2.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 
 	# Tropical coastal atmospheric fog
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.0018
-	env.fog_light_color = Color(0.76, 0.84, 0.90)
-	env.fog_sun_scatter = 0.42
-	env.fog_sky_affect = 0.28
-	env.fog_aerial_perspective = 0.32
+	env.fog_density = 0.0012
+	env.fog_light_color = Color(0.60, 0.74, 0.84)
+	env.fog_sun_scatter = 0.22
+	env.fog_sky_affect = 0.18
+	env.fog_aerial_perspective = 0.24
 
 	world_env.environment = env
 
@@ -182,31 +200,22 @@ func _setup_sun_light() -> void:
 	sun_light.name = "SunMoonLight"
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun_light.directional_shadow_max_distance = 90.0
+	sun_light.directional_shadow_max_distance = 110.0
 	sun_light.directional_shadow_blend_splits = true
 	sun_light.directional_shadow_pancake_size = 20.0
-	sun_light.shadow_bias = 0.035
-	sun_light.shadow_normal_bias = 1.2
+	sun_light.shadow_bias = 0.032
+	sun_light.shadow_normal_bias = 1.15
 	add_child(sun_light)
 
 
 func _setup_reflection_probes() -> void:
 	var specs: Array[Dictionary] = [
-		{
-			"name": "ProbeDowntown",
-			"pos": Vector3(0.0, 28.0, 0.0),
-			"size": Vector3(300.0, 140.0, 300.0),
-		},
-		{
-			"name": "ProbeBeachMarina",
-			"pos": Vector3(305.0, 22.0, 220.0),
-			"size": Vector3(340.0, 90.0, 540.0),
-		},
-		{
-			"name": "ProbeOldTown",
-			"pos": Vector3(-220.0, 20.0, 180.0),
-			"size": Vector3(280.0, 90.0, 280.0),
-		},
+		{"name": "ProbeDowntown", "pos": Vector3(0.0, 28.0, 0.0), "size": Vector3(320.0, 140.0, 320.0)},
+		{"name": "ProbeBeachMarina", "pos": Vector3(305.0, 22.0, 220.0), "size": Vector3(340.0, 90.0, 560.0)},
+		{"name": "ProbeOldTown", "pos": Vector3(-220.0, 20.0, 180.0), "size": Vector3(280.0, 90.0, 280.0)},
+		{"name": "ProbeSuburbs", "pos": Vector3(-260.0, 24.0, -280.0), "size": Vector3(360.0, 90.0, 360.0)},
+		{"name": "ProbePort", "pos": Vector3(-60.0, 22.0, 420.0), "size": Vector3(360.0, 90.0, 260.0)},
+		{"name": "ProbeOuterCay", "pos": Vector3(40.0, 20.0, 730.0), "size": Vector3(420.0, 90.0, 240.0)},
 	]
 	for sp in specs:
 		var probe := ReflectionProbe.new()
@@ -217,8 +226,8 @@ func _setup_reflection_probes() -> void:
 		probe.interior = false
 		probe.enable_shadows = false
 		probe.update_mode = ReflectionProbe.UPDATE_ONCE
-		probe.intensity = 0.92
-		probe.max_distance = 180.0
+		probe.intensity = 0.78
+		probe.max_distance = 220.0
 		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		add_child(probe)
 		probes.append(probe)
@@ -348,35 +357,38 @@ func _apply_atmosphere(delta: float) -> void:
 		var moon_col := Color(0.54, 0.64, 0.82)
 		var sun_col := noon_col.lerp(sunset_col, clampf(sunset_w * 0.92, 0.0, 1.0))
 
-		var day_energy := lerpf(0.42, 1.48, day_w) * (1.0 - storminess * 0.68)
+		var day_energy := lerpf(0.36, 1.32, day_w) * (1.0 - storminess * 0.68)
 		var night_energy := lerpf(0.14, 0.24, night_w) * (1.0 - storminess * 0.45)
+		var interior_mul := 0.14 if GameState.in_interior else 1.0
 
 		if is_day:
 			sun_light.light_color = sun_col.lerp(Color(0.72, 0.76, 0.82), storminess * 0.72)
-			sun_light.light_energy = maxf(0.18, day_energy) + _lightning_flash * 1.1
+			sun_light.light_energy = (maxf(0.18, day_energy) + _lightning_flash * 1.1) * interior_mul
 		else:
 			sun_light.light_color = moon_col.lerp(Color(0.85, 0.90, 0.98), clampf(_lightning_flash, 0.0, 1.0))
-			sun_light.light_energy = night_energy + _lightning_flash * 1.4
+			sun_light.light_energy = (night_energy + _lightning_flash * 1.4) * interior_mul
 
 	# Update Fog & Ambient
 	var p: Dictionary = CityData.QUALITY_PRESETS.get(GameState.quality_preset, CityData.QUALITY_PRESETS["Medium"])
-	var base_fog := float(p.get("fog_density", 0.0018))
-	var day_fog := Color(0.68, 0.82, 0.90)
-	var sunset_fog := Color(0.88, 0.56, 0.40)
+	var base_fog := float(p.get("fog_density", 0.0014))
+	var day_fog := Color(0.62, 0.76, 0.86)
+	var sunset_fog := Color(0.80, 0.54, 0.40)
 	var night_fog := Color(0.05, 0.09, 0.16)
-	var fog_col := night_fog.lerp(day_fog, day_w).lerp(sunset_fog, sunset_w * 0.78)
+	var fog_col := night_fog.lerp(day_fog, day_w).lerp(sunset_fog, sunset_w * 0.68)
 	fog_col = fog_col.lerp(Color(0.28, 0.33, 0.39) * lerpf(0.32, 1.0, day_w), storminess * 0.75)
 
 	if env != null:
+		env.fog_enabled = not GameState.in_interior
 		env.fog_density = base_fog * fog_mul
 		env.fog_light_color = fog_col
-		env.ambient_light_color = Color(0.14, 0.20, 0.29).lerp(Color(0.58, 0.68, 0.78), day_w).lerp(Color(0.62, 0.44, 0.38), sunset_w * 0.45)
-		env.ambient_light_energy = lerpf(0.52, 1.05, day_w) * (1.0 - storminess * 0.38) + _lightning_flash * 0.35
+		env.ambient_light_color = Color(0.14, 0.20, 0.29).lerp(Color(0.52, 0.62, 0.72), day_w).lerp(Color(0.58, 0.44, 0.38), sunset_w * 0.40)
+		var base_amb := lerpf(0.38, 0.78, day_w) * (1.0 - storminess * 0.35) + _lightning_flash * 0.32
+		env.ambient_light_energy = 0.28 if GameState.in_interior else base_amb
 
 	# Sync Tropical Water & Foliage Wind Shaders + Night Streetlamps
-	var sky_hor := Color(0.04, 0.08, 0.15).lerp(Color(0.55, 0.80, 0.92), day_w).lerp(Color(1.0, 0.52, 0.28), sunset_w * 0.82)
-	var sky_zen := Color(0.01, 0.02, 0.05).lerp(Color(0.12, 0.38, 0.80), day_w).lerp(Color(0.16, 0.20, 0.40), sunset_w * 0.7)
-	var glitter_col := Color(0.65, 0.78, 1.0).lerp(Color(1.0, 0.92, 0.76), day_w).lerp(Color(1.0, 0.58, 0.30), sunset_w * 0.85)
+	var sky_hor := Color(0.04, 0.08, 0.15).lerp(Color(0.52, 0.76, 0.88), day_w).lerp(Color(0.92, 0.50, 0.30), sunset_w * 0.72)
+	var sky_zen := Color(0.01, 0.02, 0.05).lerp(Color(0.12, 0.36, 0.76), day_w).lerp(Color(0.16, 0.20, 0.38), sunset_w * 0.65)
+	var glitter_col := Color(0.65, 0.78, 1.0).lerp(Color(0.98, 0.90, 0.76), day_w).lerp(Color(0.95, 0.56, 0.32), sunset_w * 0.75)
 	var wave_h := lerpf(0.085, 0.175, storminess)
 	var wave_spd := lerpf(0.95, 1.55, storminess)
 
@@ -385,6 +397,7 @@ func _apply_atmosphere(delta: float) -> void:
 
 	for wm in _water_mats:
 		if is_instance_valid(wm):
+			_sync_water_shader_mode(wm)
 			wm.set_shader_parameter("sun_dir", light_dir)
 			wm.set_shader_parameter("sun_color", Vector3(glitter_col.r, glitter_col.g, glitter_col.b))
 			wm.set_shader_parameter("sky_horizon_color", Vector3(sky_hor.r, sky_hor.g, sky_hor.b))
@@ -396,9 +409,10 @@ func _apply_atmosphere(delta: float) -> void:
 		if is_instance_valid(fm):
 			fm.set_shader_parameter("wind_strength", wind_str)
 
+	var lamp_factor := clampf(1.0 - smoothstep_local(-0.04, 0.18, sun_elev), 0.0, 1.0)
+	_last_lamp_factor = maxf(lamp_factor, storminess * 0.65)
 	if _city_terrain != null and is_instance_valid(_city_terrain) and _city_terrain.has_method("set_night_lamps"):
-		var lamp_factor := clampf(1.0 - smoothstep_local(-0.04, 0.18, sun_elev), 0.0, 1.0)
-		_city_terrain.call("set_night_lamps", maxf(lamp_factor, storminess * 0.65))
+		_city_terrain.call("set_night_lamps", _last_lamp_factor)
 
 
 func _update_rain(_delta: float) -> void:

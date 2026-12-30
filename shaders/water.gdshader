@@ -20,6 +20,8 @@ uniform float foam_distance = 2.4;
 uniform float water_clarity = 0.55;
 uniform float roughness : hint_range(0.01, 1.0) = 0.07;
 uniform float specular_strength : hint_range(0.0, 2.5) = 0.95;
+uniform bool is_gles3 = false;
+uniform float detail_level : hint_range(0.0, 1.0) = 1.0;
 
 varying vec3 v_world_pos;
 varying float v_wave_crest;
@@ -56,16 +58,20 @@ vec3 compute_ripple_normal(vec2 xz, float t, float amp_scale) {
 	float hx = wave_height_at(xz + vec2(eps, 0.0), t, amp_scale);
 	float hz = wave_height_at(xz + vec2(0.0, eps), t, amp_scale);
 
-	// High-frequency micro-ripple octave
-	float m_eps = 0.14;
-	vec2 uv1 = xz * 0.65 + vec2(t * 0.38, t * 0.24);
-	vec2 uv2 = xz * 1.35 + vec2(-t * 0.31, t * 0.42);
-	float m0 = noise2d(uv1) * 0.65 + noise2d(uv2) * 0.35;
-	float mx = noise2d(uv1 + vec2(m_eps, 0.0)) * 0.65 + noise2d(uv2 + vec2(m_eps, 0.0)) * 0.35;
-	float mz = noise2d(uv1 + vec2(0.0, m_eps)) * 0.65 + noise2d(uv2 + vec2(0.0, m_eps)) * 0.35;
+	float dx = (hx - h0) / eps;
+	float dz = (hz - h0) / eps;
 
-	float dx = (hx - h0) / eps + (mx - m0) * (0.28 * amp_scale);
-	float dz = (hz - h0) / eps + (mz - m0) * (0.28 * amp_scale);
+	if (detail_level > 0.25) {
+		// High-frequency micro-ripple octave (skipped on Low/Web fast tier)
+		float m_eps = 0.14;
+		vec2 uv1 = xz * 0.65 + vec2(t * 0.38, t * 0.24);
+		vec2 uv2 = xz * 1.35 + vec2(-t * 0.31, t * 0.42);
+		float m0 = noise2d(uv1) * 0.65 + noise2d(uv2) * 0.35;
+		float mx = noise2d(uv1 + vec2(m_eps, 0.0)) * 0.65 + noise2d(uv2 + vec2(m_eps, 0.0)) * 0.35;
+		float mz = noise2d(uv1 + vec2(0.0, m_eps)) * 0.65 + noise2d(uv2 + vec2(0.0, m_eps)) * 0.35;
+		dx += (mx - m0) * (0.28 * amp_scale * detail_level);
+		dz += (mz - m0) * (0.28 * amp_scale * detail_level);
+	}
 	return normalize(vec3(-dx, 1.0, -dz));
 }
 
@@ -95,12 +101,16 @@ void fragment() {
 	vec3 view_n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = view_n;
 
-	// Reconstruct true vertical/view water depth from depth buffer
+	// Reconstruct water depth cleanly across both Vulkan [0,1] and GLES3/WebGL2 [-1,1] NDC
 	float raw_depth = texture(depth_texture, SCREEN_UV).r;
 	float water_depth = 14.0;
-	if (raw_depth > 0.0001) {
+	if (!is_gles3 && raw_depth > 0.0001) {
 		vec4 upos = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_depth, 1.0);
 		upos.xyz /= upos.w;
+		water_depth = max(0.0, (-VERTEX.z) - (-upos.z));
+	} else if (is_gles3 && raw_depth < 0.9999) {
+		vec4 upos = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_depth * 2.0 - 1.0, 1.0);
+		upos.xyz /= max(abs(upos.w), 0.0001) * sign(upos.w + 0.000001);
 		water_depth = max(0.0, (-VERTEX.z) - (-upos.z));
 	}
 

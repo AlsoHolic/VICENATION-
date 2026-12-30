@@ -32,7 +32,7 @@ func _run_all() -> void:
 	_assert(ObjectPool != null, "ObjectPool autoload mounted")
 	_assert(SaveSystem != null, "SaveSystem autoload mounted")
 	_assert(CityData.DISTRICTS.size() == 11, "All 11 Solara Bay districts defined")
-	_assert(CityData.SHOPS.size() == 8, "All 7 shops + safehouse defined")
+	_assert(CityData.SHOPS.size() >= 8 and CityData.get_shop("petrol_station").size() > 0, "All 8+ shops (incl. petrol station & safehouse) defined")
 	_assert(CityData.VEHICLE_SPECS.has("sedan") and CityData.VEHICLE_SPECS.has("sports") and CityData.VEHICLE_SPECS.has("truck") and CityData.VEHICLE_SPECS.has("bike") and CityData.VEHICLE_SPECS.has("boat"), "All 5+ required vehicle classes defined")
 	_assert(CityData.PROTAGONISTS.has("rafe") and CityData.PROTAGONISTS.has("cami"), "2 original protagonists defined")
 
@@ -187,7 +187,53 @@ func _run_all() -> void:
 	main_node.queue_free()
 	await tree.process_frame
 
+	# 10. Auto-discover and run all unit suites in res://tests/unit/test_*.gd
+	var unit_dir := DirAccess.open("res://tests/unit")
+	if unit_dir != null:
+		var files: Array[String] = []
+		unit_dir.list_dir_begin()
+		var fname := unit_dir.get_next()
+		while not fname.is_empty():
+			if not unit_dir.current_is_dir() and fname.begins_with("test_") and fname.ends_with(".gd"):
+				files.append(fname)
+			fname = unit_dir.get_next()
+		unit_dir.list_dir_end()
+		files.sort()
+		for uf in files:
+			var spath := "res://tests/unit/" + uf
+			print("--- Unit Suite: %s ---" % spath)
+			var scr := load(spath) as Script
+			if scr == null:
+				_assert(false, "Failed to load unit suite: " + spath)
+				continue
+			var inst: Object = scr.new()
+			if inst is Node:
+				tree.root.add_child(inst as Node)
+			if inst.has_method("run_suite"):
+				await inst.call("run_suite", self)
+			else:
+				_assert(false, "Unit suite missing run_suite(ctx): " + spath)
+			if inst is Node:
+				(inst as Node).queue_free()
+				await tree.process_frame
+
 	print("=== RESULT: %d PASSED, %d FAILED ===" % [_passes, _failures.size()])
 	for f in _failures:
 		print("  FAILED: ", f)
 	tree.quit(0 if _failures.is_empty() else 1)
+
+
+func assert_true(cond: bool, label: String) -> void:
+	_assert(cond, label)
+
+
+func assert_eq(a: Variant, b: Variant, label: String) -> void:
+	_assert(a == b, "%s (got=%s expected=%s)" % [label, str(a), str(b)])
+
+
+func assert_ne(a: Variant, b: Variant, label: String) -> void:
+	_assert(a != b, "%s (unexpected=%s)" % [label, str(a)])
+
+
+func assert_approx(a: float, b: float, eps: float, label: String) -> void:
+	_assert(absf(a - b) <= eps, "%s (got=%f expected=%f)" % [label, a, b])
