@@ -49,4 +49,7 @@ test -s "$ROOT/dist/index.html"
 test -s "$ROOT/dist/index.pck"
 test -s "$ROOT/dist/index.wasm"
 test -s "$ROOT/dist/index.js"
+if [ -z "${VERCEL:-}" ]; then
+  : > "$ROOT/dist/.gdignore"
+fi
 printf '\nVICE NATION Web export ready: %s\n' "$ROOT/dist/index.html"
