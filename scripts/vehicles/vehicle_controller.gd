@@ -91,6 +91,9 @@ var _ai_turn_cooldown: float = 0.0
 
 var _siren_timer: float = 0.0
 var _siren_audio_timer: float = 0.0
+var _engine_audio_timer: float = 0.0
+var _indicator_dir: int = 0
+var _indicator_blink_t: float = 0.0
 var _horn_cooldown: float = 0.0
 var _entry_cooldown: float = 0.0
 var _fuel_warned: bool = false
@@ -216,12 +219,32 @@ func on_pool_acquire() -> void:
 	_sync_police_group()
 
 
+func reset_for_pool(v_type: String, col: Color = Color.TRANSPARENT) -> void:
+	var cid := v_type.to_lower().strip_edges()
+	if not CityData.VEHICLE_SPECS.has(cid):
+		cid = "sedan"
+	if not _built or cid != vehicle_type:
+		setup(cid, col)
+		return
+	if col.a > 0.01:
+		set_paint_color(col)
+	elif cid == "taxi":
+		set_paint_color(Color("#eab024"))
+	elif cid == "police":
+		set_paint_color(Color("#16253b"))
+	elif cid == "swat_suv":
+		set_paint_color(Color("#1f262e"))
+	on_pool_acquire()
+	_snap_ai_to_road_context()
+
+
 func on_pool_release() -> void:
 	if is_instance_valid(driver):
 		exit_driver()
 	is_ai_traffic = false
 	ai_chase_target = null
 	set_siren(false)
+	set_indicator(0)
 	_sync_police_group()
 
 
@@ -620,6 +643,29 @@ func _update_visuals(dt: float, throttle: float, steer: float, handbrake: bool) 
 	var braking := (throttle < -0.08 and current_speed > 0.5) or (current_speed < -0.4) or (handbrake and absf(current_speed) > 1.0)
 	_apply_brakelight_visual(braking)
 
+	# Turn indicators blink & tick sound
+	if _indicator_dir != 0:
+		var prev_on := int(floor(_indicator_blink_t * 2.2)) % 2 == 0
+		_indicator_blink_t += dt
+		var now_on := int(floor(_indicator_blink_t * 2.2)) % 2 == 0
+		_update_indicator_visual(now_on)
+		if prev_on != now_on and is_occupied and ProcAssets:
+			ProcAssets.play_sfx("indicator", global_position, -10.0)
+
+	# Subtle engine / tyre feedback for player-driven vehicles
+	if is_occupied and driver == GameState.player_ref and ProcAssets:
+		_engine_audio_timer -= dt
+		if _engine_audio_timer <= 0.0:
+			if handbrake and absf(current_speed) > 6.5:
+				ProcAssets.play_sfx("tyre_screech", global_position, -9.0)
+				_engine_audio_timer = 0.36
+			elif throttle > 0.25 and absf(current_speed) > 3.0:
+				ProcAssets.play_sfx("engine_rev", global_position, -14.0)
+				_engine_audio_timer = 0.45
+			else:
+				ProcAssets.play_sfx("engine_idle", global_position, -18.0)
+				_engine_audio_timer = 0.50
+
 
 func _update_gear_label() -> void:
 	if is_destroyed:
@@ -736,17 +782,18 @@ func _compute_grid_traffic_input() -> Vector3:
 	var fwd := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
 	var lane_off := CityData.LANE_OFFSET
 
-	# Check traffic light ahead and boundary turnarounds
+	# Check traffic light ahead and boundary turnarounds (unified GameState.sim_time clock)
 	var stop_for_light := false
-	var sim_t := float(Time.get_ticks_msec()) * 0.001
+	var sim_t := GameState.sim_time if GameState != null else float(Time.get_ticks_msec()) * 0.001
 	if _ai_road_axis == "z":
 		for rz in CityData.ROAD_ZS:
 			var ahead := (rz - p.z) * _ai_road_sign
 			if ahead > 9.0 and ahead < 23.0:
 				var sig := CityData.get_traffic_signal(_ai_road_coord, rz, sim_t)
-				if sig["ns"] == "red":
+				var light := String(sig["ns"])
+				if light == "red" or (light == "yellow" and ahead > 11.5):
 					stop_for_light = true
-				elif sig["ns"] == "green" and _ai_turn_cooldown <= 0.0 and ahead < 13.0 and randf() < 0.25:
+				elif light == "green" and _ai_turn_cooldown <= 0.0 and ahead < 10.5 and randf() < 0.25:
 					_ai_road_axis = "x"
 					_ai_road_coord = rz
 					_ai_road_sign = 1.0 if randf() < 0.5 else -1.0
@@ -761,9 +808,10 @@ func _compute_grid_traffic_input() -> Vector3:
 			var ahead := (rx - p.x) * _ai_road_sign
 			if ahead > 9.0 and ahead < 23.0:
 				var sig := CityData.get_traffic_signal(rx, _ai_road_coord, sim_t)
-				if sig["ew"] == "red":
+				var light := String(sig["ew"])
+				if light == "red" or (light == "yellow" and ahead > 11.5):
 					stop_for_light = true
-				elif sig["ew"] == "green" and _ai_turn_cooldown <= 0.0 and ahead < 13.0 and randf() < 0.25:
+				elif light == "green" and _ai_turn_cooldown <= 0.0 and ahead < 10.5 and randf() < 0.25:
 					_ai_road_axis = "z"
 					_ai_road_coord = rx
 					_ai_road_sign = 1.0 if randf() < 0.5 else -1.0
@@ -788,7 +836,7 @@ func _compute_grid_traffic_input() -> Vector3:
 	var aim_dir := to_aim.normalized()
 	var steer := clampf(-fwd.cross(aim_dir).y * 2.1, -1.0, 1.0)
 
-	# Headway check behind other vehicles or player
+	# Headway check behind other vehicles, player, or crossing pedestrians
 	var blocked_ahead := false
 	if is_inside_tree():
 		for v in get_tree().get_nodes_in_group("vehicles"):
@@ -805,6 +853,15 @@ func _compute_grid_traffic_input() -> Vector3:
 			dp.y = 0.0
 			if dp.length_squared() < 100.0 and dp.normalized().dot(fwd) > 0.82:
 				blocked_ahead = true
+		if not blocked_ahead:
+			for n_var in get_tree().get_nodes_in_group("npcs"):
+				if not is_instance_valid(n_var) or not (n_var is Node3D):
+					continue
+				var dn := (n_var as Node3D).global_position - p
+				dn.y = 0.0
+				if dn.length_squared() < 90.0 and dn.normalized().dot(fwd) > 0.84:
+					blocked_ahead = true
+					break
 
 	if stop_for_light or blocked_ahead:
 		return Vector3(-0.6 if current_speed > 2.5 else 0.0, steer * 0.4, current_speed > 4.0)
@@ -834,6 +891,8 @@ func enter_driver(p: Node3D) -> bool:
 	var is_player := (GameState != null and p == GameState.player_ref) or p.is_in_group("player")
 	if is_player and GameState != null:
 		GameState.enter_vehicle_state(self)
+		if ProcAssets:
+			ProcAssets.play_sfx("door_open", global_position, -2.0)
 		if GameState.time_of_day >= 18.2 or GameState.time_of_day < 6.0:
 			set_lights(true)
 		if was_traffic:
@@ -866,6 +925,8 @@ func exit_driver() -> Node3D:
 	var is_player := (GameState != null and prev == GameState.player_ref) or prev.is_in_group("player")
 	if is_player and GameState != null and GameState.current_vehicle == self:
 		GameState.exit_vehicle_state()
+		if ProcAssets:
+			ProcAssets.play_sfx("door_close", global_position, -2.0)
 
 	driver_exited.emit(prev)
 	return prev
@@ -876,7 +937,58 @@ func can_enter() -> bool:
 
 
 func get_seat_global_transform() -> Transform3D:
-	return global_transform * Transform3D(Basis.IDENTITY, _seat_pos)
+	var lean_basis := get_driver_lean_basis()
+	var local_seat := Transform3D(lean_basis, _seat_pos)
+	return global_transform * local_seat
+
+
+func get_driver_lean_basis() -> Basis:
+	if vehicle_type == "bike":
+		return Basis(Vector3.FORWARD, _dyn_roll * 0.65)
+	return Basis.IDENTITY
+
+
+func get_camera_profile() -> Dictionary:
+	match vehicle_type:
+		"bus":
+			return {"dist": 12.2, "height": 3.4, "fov": 68.0}
+		"delivery":
+			return {"dist": 9.4, "height": 2.9, "fov": 66.0}
+		"truck", "swat_suv", "van", "suv":
+			return {"dist": 7.6, "height": 2.35, "fov": 65.0}
+		"bike":
+			return {"dist": 5.2, "height": 1.65, "fov": 68.0}
+		"sports":
+			return {"dist": 6.4, "height": 1.85, "fov": 68.0}
+		_:
+			return {"dist": 6.8, "height": 2.05, "fov": 65.0}
+
+
+func set_indicator(dir: int) -> void:
+	_indicator_dir = clampi(dir, -1, 1)
+	if _indicator_dir == 0:
+		_update_indicator_visual(false)
+
+
+func _update_indicator_visual(blink_on: bool) -> void:
+	var lm: StandardMaterial3D = _visual.get("ind_l_mat", null)
+	var rm: StandardMaterial3D = _visual.get("ind_r_mat", null)
+	if lm != null:
+		var lon := blink_on and (_indicator_dir < 0)
+		lm.emission_enabled = lon
+		lm.emission_energy_multiplier = 2.6 if lon else 0.0
+	if rm != null:
+		var ron := blink_on and (_indicator_dir > 0)
+		rm.emission_enabled = ron
+		rm.emission_energy_multiplier = 2.6 if ron else 0.0
+
+
+func refuel(amount: float) -> float:
+	if amount <= 0.0:
+		return fuel
+	fuel = clampf(fuel + amount, 0.0, max_fuel)
+	_fuel_warned = false
+	return fuel
 
 
 func get_exit_global_position() -> Vector3:

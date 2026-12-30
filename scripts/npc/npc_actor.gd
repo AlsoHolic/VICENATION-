@@ -484,7 +484,7 @@ func _tick_walk(delta: float, p_pos: Vector3) -> void:
 		if dist_to_curb >= 0.0 and dist_to_curb <= 2.2:
 			var rx := _road_coord if _walk_axis == "z" else ic
 			var rz := ic if _walk_axis == "z" else _road_coord
-			var sig := CityData.get_traffic_signal(rx, rz, _sim_time)
+			var sig := CityData.get_traffic_signal(rx, rz, GameState.sim_time if GameState != null else _sim_time)
 			var my_light := String(sig["ns"]) if _walk_axis == "z" else String(sig["ew"])
 			if my_light != "green":
 				stopped_at_light = true
@@ -855,8 +855,13 @@ func _apply_movement(delta: float, dist_to_player: float) -> void:
 			global_position.y = gh
 			velocity.y = 0.0
 	else:
-		global_position.x += velocity.x * delta
-		global_position.z += velocity.z * delta
+		var nx := global_position.x + velocity.x * delta
+		var nz := global_position.z + velocity.z * delta
+		if not CityData.is_point_in_building(nx, nz, 1.0):
+			global_position.x = nx
+			global_position.z = nz
+		else:
+			_walk_sign = -_walk_sign
 		global_position.y = CityData.get_drive_height(global_position.x, global_position.z)
 
 
@@ -910,10 +915,8 @@ func _spawn_cash_pickup() -> void:
 
 
 func _get_player_pos() -> Vector3:
-	if GameState and is_instance_valid(GameState.player_ref):
-		return GameState.player_ref.global_position
 	if GameState:
-		return GameState.player_pos
+		return GameState.get_world_player_pos()
 	return Vector3.ZERO
 
 

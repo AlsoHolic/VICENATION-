@@ -96,7 +96,7 @@ func _sync_pedestrians(initial: bool) -> void:
 		if not is_instance_valid(a):
 			_pedestrians.remove_at(i)
 			continue
-		if a.is_dead or a.global_position.distance_to(p_pos) > 155.0 or _pedestrians.size() > _ped_target:
+		if (a.is_dead and a._dead_timer <= 0.0) or a.global_position.distance_to(p_pos) > 155.0 or _pedestrians.size() > _ped_target:
 			_release_pedestrian(a)
 			_pedestrians.remove_at(i)
 
@@ -240,7 +240,7 @@ func _sync_wanted_forces() -> void:
 		var dist := randf_range(28.0, 52.0)
 		var sx := clampf(p_pos.x + cos(ang) * dist, -CityData.WORLD_HALF + 20.0, CityData.COAST_X - 5.0)
 		var sz := clampf(p_pos.z + sin(ang) * dist, -CityData.WORLD_HALF + 20.0, CityData.WORLD_HALF - 20.0)
-		if CityData.is_water(sx, sz):
+		if CityData.is_water(sx, sz) or CityData.is_point_in_building(sx, sz, 2.5):
 			continue
 		var unit_role := "swat" if (stars >= 4 and randf() < 0.55) else "police"
 		var cop := NpcActorScript.new()
@@ -345,10 +345,8 @@ func _sync_police_positions_to_gamestate() -> void:
 
 
 func _get_player_pos() -> Vector3:
-	if GameState and is_instance_valid(GameState.player_ref):
-		return GameState.player_ref.global_position
 	if GameState:
-		return GameState.player_pos
+		return GameState.get_world_player_pos()
 	return CityData.SPAWN_POS
 
 

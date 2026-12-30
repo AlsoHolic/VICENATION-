@@ -8,16 +8,16 @@ extends Node3D
 
 const VehicleControllerScript := preload("res://scripts/vehicles/vehicle_controller.gd")
 
-const TRAFFIC_TYPES: Array[String] = ["sedan", "sedan", "taxi", "truck", "sports", "bike", "police"]
+const TRAFFIC_TYPES: Array[String] = ["sedan", "sedan", "suv", "taxi", "truck", "van", "delivery", "bus", "sports", "bike", "police"]
 const TRAFFIC_COLORS: Array[Color] = [
 	Color("#8b9aa8"),
 	Color("#2d3a46"),
-	Color("#d96b52"),
-	Color("#e4ded2"),
-	Color("#4ba3a6"),
-	Color("#c99c6b"),
+	Color("#c86048"),
+	Color("#ded8cc"),
+	Color("#3e8f92"),
+	Color("#b88e5e"),
 	Color("#36454f"),
-	Color("#6d7b66"),
+	Color("#64725d"),
 ]
 
 var _active_cars: Array[VehicleController] = []
@@ -64,9 +64,7 @@ func _apply_quality_count(preset_name: String) -> void:
 
 
 func _sync_traffic_population(initial: bool) -> void:
-	var p_pos := GameState.player_pos if GameState else CityData.SPAWN_POS
-	if GameState and is_instance_valid(GameState.player_ref):
-		p_pos = GameState.player_ref.global_position
+	var p_pos := GameState.get_world_player_pos() if GameState else CityData.SPAWN_POS
 
 	# Recycle out-of-range or destroyed AI traffic cars
 	for i in range(_active_cars.size() - 1, -1, -1):
@@ -75,7 +73,6 @@ func _sync_traffic_population(initial: bool) -> void:
 			_active_cars.remove_at(i)
 			continue
 		if not v.is_ai_traffic or v.is_occupied:
-			# Player hijacked it — keep it in world as persistent car, detach from AI pool
 			_active_cars.remove_at(i)
 			continue
 		var dist := v.global_position.distance_to(p_pos)
@@ -113,6 +110,9 @@ func _pick_road_spawn(center: Vector3, min_d: float, max_d: float) -> Dictionary
 		var rx: float = cand_x[randi() % cand_x.size()]
 		x = rx - CityData.LANE_OFFSET * sign_dir
 		z = clampf(randf_range(center.z - max_d, center.z + max_d), -495.0, 455.0)
+		for rz_c in CityData.ROAD_ZS:
+			if absf(z - rz_c) < 16.0:
+				return {}
 		yaw = PI if sign_dir > 0.0 else 0.0
 	else:
 		var cand_z: Array[float] = []
@@ -125,6 +125,9 @@ func _pick_road_spawn(center: Vector3, min_d: float, max_d: float) -> Dictionary
 		var rz: float = cand_z[randi() % cand_z.size()]
 		z = rz + CityData.LANE_OFFSET * sign_dir
 		x = clampf(randf_range(center.x - max_d, center.x + max_d), -495.0, 265.0)
+		for rx_c in CityData.ROAD_XS:
+			if absf(x - rx_c) < 16.0:
+				return {}
 		yaw = -PI * 0.5 if sign_dir > 0.0 else PI * 0.5
 
 	var pos := Vector3(x, CityData.get_drive_height(x, z) + 0.05, z)
@@ -146,9 +149,16 @@ func _pick_road_spawn(center: Vector3, min_d: float, max_d: float) -> Dictionary
 
 
 func _acquire_car(spawn: Dictionary) -> VehicleController:
-	var v: VehicleController
-	if not _pool.is_empty():
+	var wanted_type := String(spawn["type"])
+	var v: VehicleController = null
+	# Prefer reusing a pooled node of the exact same vehicle class to avoid rebuilding meshes
+	for i in range(_pool.size() - 1, -1, -1):
+		if is_instance_valid(_pool[i]) and _pool[i].vehicle_type == wanted_type:
+			v = _pool.pop_at(i)
+			break
+	if v == null and not _pool.is_empty():
 		v = _pool.pop_back()
+	if v != null:
 		v.visible = true
 		v.process_mode = Node.PROCESS_MODE_INHERIT
 		v.set_physics_process(true)
@@ -158,11 +168,10 @@ func _acquire_car(spawn: Dictionary) -> VehicleController:
 
 	v.is_ai_traffic = true
 	v.ai_chase_target = null
-	v.ai_target_speed = randf_range(13.5, 19.5)
+	v.ai_target_speed = randf_range(12.5, 19.0) if wanted_type != "bus" else randf_range(9.5, 13.0)
 	v.global_position = spawn["pos"]
 	v.rotation = Vector3(0.0, float(spawn["yaw"]), 0.0)
-	v.setup(String(spawn["type"]), spawn["color"])
-	v.on_pool_acquire()
+	v.reset_for_pool(wanted_type, spawn["color"])
 	if GameState and (GameState.time_of_day >= 18.0 or GameState.time_of_day <= 6.2):
 		v.set_lights(true)
 	return v

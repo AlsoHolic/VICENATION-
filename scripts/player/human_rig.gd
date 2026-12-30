@@ -60,6 +60,7 @@ const EYE_COLORS := [
 const HIPS_REST_Y := 0.95
 
 static var _mesh_cache: Dictionary = {}
+static var _shared_rig_mats: Dictionary = {}
 
 var skeleton: Skeleton3D
 var weapon_muzzle: Marker3D
@@ -83,6 +84,8 @@ var _hit_timer: float = 0.0
 var _hit_dir: Vector3 = Vector3.BACK
 var _melee_side: float = 1.0
 var _melee_phase_lock: float = 0.0
+var _one_shot_action: String = ""
+var _one_shot_timer: float = 0.0
 var _is_female_build: bool = false
 var _rig_height_scale: float = 1.0
 
@@ -194,6 +197,14 @@ func _add_bone(bname: String, parent_name: String, offset: Vector3) -> void:
 	skeleton.set_bone_rest(idx, Transform3D(Basis.IDENTITY, offset))
 
 
+func _get_shared_rig_mat(key: String, col: Color, rough: float, met: float = 0.0) -> StandardMaterial3D:
+	if _shared_rig_mats.has(key):
+		return _shared_rig_mats[key]
+	var m := _make_std_mat(col, rough, met)
+	_shared_rig_mats[key] = m
+	return m
+
+
 func _init_materials() -> void:
 	_mat_skin = _make_std_mat(Color("#c68e68"), 0.58, 0.0, 0.14)
 	_mat_top = _make_std_mat(Color("#e6dfd1"), 0.80, 0.02)
@@ -201,16 +212,16 @@ func _init_materials() -> void:
 	_mat_bottom = _make_std_mat(Color("#7a6d5c"), 0.82, 0.02)
 	_mat_shoe = _make_std_mat(Color("#eceae4"), 0.55, 0.04)
 	_mat_sole = _make_std_mat(Color("#d5cfc3"), 0.85, 0.0)
-	_mat_belt = _make_std_mat(Color("#38261a"), 0.45, 0.06)
+	_mat_belt = _get_shared_rig_mat("belt", Color("#38261a"), 0.45, 0.06)
 	_mat_hair = _make_std_mat(Color("#231b16"), 0.68, 0.05)
 	_mat_iris = _make_std_mat(Color("#543b24"), 0.16, 0.08)
-	_mat_sclera = _make_std_mat(Color("#f7f6f2"), 0.18, 0.0)
-	_mat_pupil = _make_std_mat(Color("#121215"), 0.08, 0.1)
+	_mat_sclera = _get_shared_rig_mat("sclera", Color("#f7f6f2"), 0.18, 0.0)
+	_mat_pupil = _get_shared_rig_mat("pupil", Color("#121215"), 0.08, 0.1)
 	_mat_lip = _make_std_mat(Color("#9f6258"), 0.50, 0.02)
-	_mat_armor = _make_std_mat(Color("#212730"), 0.64, 0.12)
-	_mat_metal = _make_std_mat(Color("#c4b27a"), 0.28, 0.82)
+	_mat_armor = _get_shared_rig_mat("armor", Color("#212730"), 0.64, 0.12)
+	_mat_metal = _get_shared_rig_mat("metal", Color("#c4b27a"), 0.28, 0.82)
 	_mat_accent = _make_std_mat(Color("#4c717a"), 0.72, 0.05)
-	_mat_visor = _make_std_mat(Color("#1a2430"), 0.12, 0.35)
+	_mat_visor = _get_shared_rig_mat("visor", Color("#1a2430"), 0.12, 0.35)
 
 
 func _make_std_mat(col: Color, rough: float, met: float = 0.0, rim_amt: float = 0.0) -> StandardMaterial3D:
@@ -332,14 +343,11 @@ func _build_anatomy() -> void:
 	_armor_node = Node3D.new()
 	_armor_node.name = "ArmorVest"
 	chest.add_child(_armor_node)
-	_add_part(_armor_node, _cached_cyl(0.184, 0.160, 0.23, 18), _mat_armor, Vector3(0.0, 0.098, 0.0), Vector3.ZERO, Vector3(1.04, 1.0, 0.74), "VestCore")
-	_add_part(_armor_node, _cached_capsule(0.082, 0.19, 14, 8), _mat_armor, Vector3(0.0, 0.105, -0.070), Vector3(0.0, 0.0, 0.0), Vector3(1.32, 1.0, 0.56), "FrontPlate")
-	_add_part(_armor_node, _cached_capsule(0.082, 0.19, 14, 8), _mat_armor, Vector3(0.0, 0.105, 0.070), Vector3(0.0, 0.0, 0.0), Vector3(1.28, 1.0, 0.56), "BackPlate")
-	_add_part(_armor_node, _cached_capsule(0.028, 0.11, 10, 6), _mat_armor, Vector3(-0.105, 0.195, -0.005), Vector3(86.0, 0.0, 14.0), Vector3(1.1, 1.0, 0.65), "Strap_L")
-	_add_part(_armor_node, _cached_capsule(0.028, 0.11, 10, 6), _mat_armor, Vector3(0.105, 0.195, -0.005), Vector3(86.0, 0.0, -14.0), Vector3(1.1, 1.0, 0.65), "Strap_R")
-	_add_part(_armor_node, _cached_capsule(0.022, 0.072, 10, 6), _mat_armor, Vector3(-0.068, 0.045, -0.118), Vector3.ZERO, Vector3(1.05, 1.0, 0.72), "MagPouch_L")
-	_add_part(_armor_node, _cached_capsule(0.022, 0.072, 10, 6), _mat_armor, Vector3(0.0, 0.045, -0.123), Vector3.ZERO, Vector3(1.05, 1.0, 0.72), "MagPouch_C")
-	_add_part(_armor_node, _cached_capsule(0.022, 0.072, 10, 6), _mat_armor, Vector3(0.068, 0.045, -0.118), Vector3.ZERO, Vector3(1.05, 1.0, 0.72), "MagPouch_R")
+	_add_part(_armor_node, _cached_cyl(0.178, 0.152, 0.21, 18), _mat_armor, Vector3(0.0, 0.098, 0.0), Vector3.ZERO, Vector3(1.02, 1.0, 0.70), "VestCore")
+	_add_part(_armor_node, _cached_capsule(0.076, 0.17, 14, 8), _mat_armor, Vector3(0.0, 0.105, -0.062), Vector3(0.0, 0.0, 0.0), Vector3(1.22, 1.0, 0.44), "FrontPlate")
+	_add_part(_armor_node, _cached_capsule(0.076, 0.17, 14, 8), _mat_armor, Vector3(0.0, 0.105, 0.062), Vector3(0.0, 0.0, 0.0), Vector3(1.20, 1.0, 0.44), "BackPlate")
+	_add_part(_armor_node, _cached_capsule(0.025, 0.10, 10, 6), _mat_armor, Vector3(-0.102, 0.192, -0.005), Vector3(86.0, 0.0, 14.0), Vector3(1.05, 1.0, 0.58), "Strap_L")
+	_add_part(_armor_node, _cached_capsule(0.025, 0.10, 10, 6), _mat_armor, Vector3(0.102, 0.192, -0.005), Vector3(86.0, 0.0, -14.0), Vector3(1.05, 1.0, 0.58), "Strap_R")
 
 	# 4. NECK
 	var neck: BoneAttachment3D = _attachments["Neck"]
@@ -730,6 +738,22 @@ func setup_character(
 			shoe_col = Color("#8c6239")
 			sole_col = Color("#593d23")
 			accent_col = Color("#d96b52")
+		"athletic":
+			top_col = Color("#2e66a8")
+			inner_col = Color("#1e2530")
+			bot_col = Color("#2a303a")
+			shoe_col = Color("#e2e5ea")
+			sole_col = Color("#3a7bd5")
+			accent_col = Color("#5cc4b0")
+		"exec":
+			top_col = Color("#22262e")
+			inner_col = Color("#f0ede6")
+			bot_col = Color("#1c2026")
+			shoe_col = Color("#161412")
+			sole_col = Color("#0e0c0a")
+			accent_col = Color("#b88e44")
+			show_long_sleeves = true
+			show_tie = true
 		"police":
 			top_col = Color("#1f314b")
 			inner_col = Color("#182436")
@@ -834,6 +858,18 @@ func set_armor_visible(visible_flag: bool) -> void:
 		_armor_node.visible = visible_flag
 
 
+func set_head_visible(visible_flag: bool) -> void:
+	_ensure_built()
+	for bname in ["Head", "Neck"]:
+		if _attachments.has(bname):
+			(_attachments[bname] as Node3D).visible = visible_flag
+
+
+func play_one_shot_action(action_name: String, duration: float = 0.75) -> void:
+	_one_shot_action = action_name.strip_edges().to_lower()
+	_one_shot_timer = maxf(0.1, duration)
+
+
 func set_weapon_visual(weapon_id: String) -> void:
 	_ensure_built()
 	var wid := weapon_id.strip_edges().to_lower()
@@ -897,6 +933,10 @@ func update_pose(
 		_hit_timer = maxf(0.0, _hit_timer - safe_dt)
 	if _melee_phase_lock > 0.0:
 		_melee_phase_lock = maxf(0.0, _melee_phase_lock - safe_dt)
+	if _one_shot_timer > 0.0:
+		_one_shot_timer = maxf(0.0, _one_shot_timer - safe_dt)
+		if _one_shot_timer <= 0.0:
+			_one_shot_action = ""
 
 	if weapon_id != current_weapon_id and not weapon_id.is_empty():
 		set_weapon_visual(weapon_id)
@@ -947,6 +987,12 @@ func update_pose(
 			_layer_melee()
 		"drive":
 			_pose_drive()
+		"sit":
+			_pose_drive()
+			_set_tgt("UpperArm_L", Vector3(0.28, 0.0, -0.14))
+			_set_tgt("Forearm_L", Vector3(0.88, 0.0, 0.12))
+			_set_tgt("UpperArm_R", Vector3(0.28, 0.0, 0.14))
+			_set_tgt("Forearm_R", Vector3(0.88, 0.0, -0.12))
 		"hit_react":
 			_pose_idle()
 			_layer_hit_react(1.0)
@@ -956,6 +1002,23 @@ func update_pose(
 			_pose_idle()
 			if current_weapon_id != "fists" and not current_weapon_id.is_empty():
 				_layer_weapon_carry(two_handed)
+
+	if not _one_shot_action.is_empty() and anim not in ["dead", "shoot", "aim", "melee"]:
+		match _one_shot_action:
+			"use_phone":
+				_set_tgt("UpperArm_R", Vector3(0.75, -0.18, 0.16))
+				_set_tgt("Forearm_R", Vector3(1.42, 0.0, -0.12))
+				_set_tgt("Head", Vector3(-0.24, 0.0, 0.0))
+			"interact", "enter_vehicle", "exit_vehicle":
+				_set_tgt("UpperArm_R", Vector3(0.95, -0.10, 0.12))
+				_set_tgt("Forearm_R", Vector3(0.45, 0.0, -0.05))
+			"gesture":
+				var gv := sin(_anim_time * 7.5)
+				_set_tgt("UpperArm_R", Vector3(0.65, -0.15, 0.25 + 0.15 * gv))
+				_set_tgt("Forearm_R", Vector3(0.95, 0.18 * gv, -0.12))
+			"land":
+				_tgt_hips_offset.y -= 0.14
+				_set_tgt("Spine", Vector3(-0.18, 0.0, 0.0))
 
 	if _hit_timer > 0.0 and anim != "dead" and anim != "hit_react":
 		_layer_hit_react(_hit_timer / 0.34)

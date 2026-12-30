@@ -162,6 +162,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if in_menu or is_paused:
 		return
+	sim_time += delta
 	if time_speed > 0.0:
 		time_of_day += delta * time_speed
 		if time_of_day >= 24.0:

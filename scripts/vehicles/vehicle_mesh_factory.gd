@@ -40,6 +40,8 @@ static func build_vehicle_visual(class_id: String, color: Color) -> Dictionary:
 	var brakelight_mat := _make_emissive_lens_mat(Color("#7a1418"), Color("#ff2424"), 0.35, true)
 	var siren_l_mat := _make_emissive_lens_mat(Color("#8c161c"), Color("#ff2934"), 0.0, false)
 	var siren_r_mat := _make_emissive_lens_mat(Color("#16398c"), Color("#2988ff"), 0.0, false)
+	var ind_l_mat := _make_emissive_lens_mat(Color("#9e6b16"), Color("#ffaa22"), 0.0, false)
+	var ind_r_mat := _make_emissive_lens_mat(Color("#9e6b16"), Color("#ffaa22"), 0.0, false)
 
 	var out := {
 		"root": root,
@@ -50,6 +52,8 @@ static func build_vehicle_visual(class_id: String, color: Color) -> Dictionary:
 		"brakelight_mat": brakelight_mat,
 		"siren_l_mat": siren_l_mat,
 		"siren_r_mat": siren_r_mat,
+		"ind_l_mat": ind_l_mat,
+		"ind_r_mat": ind_r_mat,
 		"fl": null,
 		"fr": null,
 		"rl": null,
@@ -82,6 +86,14 @@ static func build_vehicle_visual(class_id: String, color: Color) -> Dictionary:
 			_build_sports(root, chassis, body_mat, headlight_mat, brakelight_mat, out)
 		"truck":
 			_build_truck(root, chassis, body_mat, headlight_mat, brakelight_mat, out)
+		"suv":
+			_build_civilian_suv(root, chassis, body_mat, headlight_mat, brakelight_mat, out)
+		"van":
+			_build_van(root, chassis, body_mat, headlight_mat, brakelight_mat, out)
+		"delivery":
+			_build_delivery(root, chassis, body_mat, headlight_mat, brakelight_mat, out)
+		"bus":
+			_build_bus(root, chassis, body_mat, headlight_mat, brakelight_mat, out)
 		"swat_suv":
 			_build_swat_suv(root, chassis, body_mat, headlight_mat, brakelight_mat, siren_l_mat, siren_r_mat, out)
 		"bike":
@@ -325,12 +337,12 @@ static func _build_sports(
 	for sx in [-1.0, 1.0]:
 		_add_box(chassis, Vector3(0.02, 0.36, 1.15), glass_mat, Vector3(sx * 0.75, 0.98, 0.22), Vector3(0.0, 0.0, sx * 14.0))
 
-	# Pedestal GT rear wing
-	for sx in [-0.46, 0.46]:
-		_add_box(chassis, Vector3(0.05, 0.28, 0.14), trim_mat, Vector3(sx, 0.95, 1.88), Vector3(14.0, 0.0, 0.0))
-	_add_box(chassis, Vector3(1.76, 0.045, 0.26), trim_mat, Vector3(0.0, 1.10, 1.92), Vector3(6.0, 0.0, 0.0), "RearWing")
-	for sx in [-0.88, 0.88]:
-		_add_box(chassis, Vector3(0.03, 0.16, 0.30), body_mat, Vector3(sx, 1.09, 1.92))
+	# Sleek low-profile GT lip wing (keeps 3P chase camera clear)
+	for sx in [-0.42, 0.42]:
+		_add_box(chassis, Vector3(0.045, 0.20, 0.12), trim_mat, Vector3(sx, 0.91, 1.88), Vector3(14.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.56, 0.04, 0.22), trim_mat, Vector3(0.0, 1.02, 1.92), Vector3(6.0, 0.0, 0.0), "RearWing")
+	for sx in [-0.78, 0.78]:
+		_add_box(chassis, Vector3(0.03, 0.13, 0.25), body_mat, Vector3(sx, 1.02, 1.92))
 
 	_add_lights_pair(chassis, hl_mat, bl_mat, 0.68, 0.48, -2.14, 0.66, 0.66, 2.11, out)
 
@@ -815,14 +827,141 @@ static func _build_wheel_assembly(radius: float, width: float, _is_moto: bool = 
 
 
 static func _build_wheel_arch(parent: Node3D, arch_r: float, arch_w: float, px: float, py: float, pz: float, mat: Material) -> void:
-	for i in range(5):
-		var ang := lerpf(-0.95, 0.95, float(i) / 4.0)
+	var segs := 9
+	for i in range(segs):
+		var ang := lerpf(-1.18, 1.18, float(i) / float(segs - 1))
 		var seg := MeshInstance3D.new()
-		seg.mesh = _get_cached_box(Vector3(arch_w, 0.06, arch_r * 0.50))
+		seg.mesh = _get_cached_box(Vector3(arch_w, 0.065, arch_r * 0.34))
 		seg.material_override = mat
 		seg.position = Vector3(px, py + cos(ang) * arch_r, pz + sin(ang) * arch_r)
 		seg.rotation = Vector3(-ang, 0.0, 0.0)
 		parent.add_child(seg)
+
+
+static func _build_civilian_suv(root: Node3D, chassis: Node3D, body_mat: StandardMaterial3D, hl_mat: StandardMaterial3D, bl_mat: StandardMaterial3D, out: Dictionary) -> void:
+	var dark_mat := _get_shared_mat("dark_metal")
+	var trim_mat := _get_shared_mat("trim_black")
+	var glass_mat := _get_shared_mat("glass_tinted")
+	var interior_mat := _get_shared_mat("interior")
+	var seat_mat := _get_shared_mat("seat_leather")
+	var chrome_mat := _get_shared_mat("chrome")
+	var wr := 0.39
+	_attach_car_wheels(root, wr, 0.27, 0.91, -1.44, 1.44, false, out)
+	out["wheelbase"] = 2.88
+	out["track_width"] = 1.82
+	out["seat_pos"] = Vector3(-0.40, 0.76, -0.05)
+	out["exit_offset"] = Vector3(-1.52, 0.0, 0.0)
+	for wz in [-1.44, 1.44]:
+		for sx in [-1.0, 1.0]:
+			_add_box(chassis, Vector3(0.34, 0.50, 0.92), dark_mat, Vector3(sx * 0.81, 0.48, wz))
+			_build_wheel_arch(chassis, wr + 0.07, 0.14, sx * 0.93, wr, wz, trim_mat)
+	_add_box(chassis, Vector3(1.88, 0.22, 4.66), dark_mat, Vector3(0.0, 0.38, 0.0))
+	_add_box(chassis, Vector3(1.94, 0.64, 4.58), body_mat, Vector3(0.0, 0.78, 0.0))
+	_add_box(chassis, Vector3(1.96, 0.22, 0.18), trim_mat, Vector3(0.0, 0.44, -2.32))
+	_add_box(chassis, Vector3(1.96, 0.22, 0.18), trim_mat, Vector3(0.0, 0.44, 2.32))
+	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.40, 0.40, 0.74, -0.68, 0.38, true)
+	_add_box(chassis, Vector3(1.74, 0.09, 2.98), body_mat, Vector3(0.0, 1.76, 0.78))
+	_add_box(chassis, Vector3(1.64, 0.56, 0.035), glass_mat, Vector3(0.0, 1.42, -0.78), Vector3(-28.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.64, 0.54, 0.035), glass_mat, Vector3(0.0, 1.42, 2.24), Vector3(10.0, 0.0, 0.0))
+	for sx in [-1.0, 1.0]:
+		_add_box(chassis, Vector3(0.03, 0.48, 2.52), glass_mat, Vector3(sx * 0.88, 1.42, 0.66))
+		_add_box(chassis, Vector3(0.09, 0.66, 0.12), body_mat, Vector3(sx * 0.86, 1.42, -0.70), Vector3(-28.0, 0.0, 0.0))
+		_add_box(chassis, Vector3(0.09, 0.64, 0.14), body_mat, Vector3(sx * 0.86, 1.42, 0.32))
+		_add_box(chassis, Vector3(0.11, 0.64, 0.22), body_mat, Vector3(sx * 0.86, 1.42, 2.18), Vector3(10.0, 0.0, 0.0))
+		_add_box(chassis, Vector3(0.05, 0.07, 2.10), chrome_mat, Vector3(sx * 0.72, 1.84, 0.85))
+		_add_box(chassis, Vector3(0.16, 0.09, 0.11), body_mat, Vector3(sx * 1.02, 1.12, -0.58))
+	_add_lights_pair(chassis, hl_mat, bl_mat, 0.68, 0.84, -2.31, 0.72, 0.88, 2.31, out)
+
+
+static func _build_van(root: Node3D, chassis: Node3D, body_mat: StandardMaterial3D, hl_mat: StandardMaterial3D, bl_mat: StandardMaterial3D, out: Dictionary) -> void:
+	var dark_mat := _get_shared_mat("dark_metal")
+	var trim_mat := _get_shared_mat("trim_black")
+	var glass_mat := _get_shared_mat("glass_tinted")
+	var interior_mat := _get_shared_mat("interior")
+	var seat_mat := _get_shared_mat("seat_leather")
+	var chrome_mat := _get_shared_mat("chrome")
+	var wr := 0.38
+	_attach_car_wheels(root, wr, 0.26, 0.94, -1.55, 1.55, false, out)
+	out["wheelbase"] = 3.10
+	out["track_width"] = 1.88
+	out["seat_pos"] = Vector3(-0.44, 0.82, -0.65)
+	out["exit_offset"] = Vector3(-1.55, 0.0, -0.5)
+	for wz in [-1.55, 1.55]:
+		for sx in [-1.0, 1.0]:
+			_build_wheel_arch(chassis, wr + 0.07, 0.14, sx * 0.95, wr, wz, trim_mat)
+	_add_box(chassis, Vector3(1.98, 0.24, 5.05), dark_mat, Vector3(0.0, 0.38, 0.0))
+	_add_box(chassis, Vector3(2.02, 0.82, 4.92), body_mat, Vector3(0.0, 0.88, 0.02))
+	_add_box(chassis, Vector3(1.98, 1.02, 3.45), body_mat, Vector3(0.0, 1.72, 0.72))
+	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.44, 0.44, 0.80, -1.48, -0.42, false)
+	_add_box(chassis, Vector3(1.80, 0.68, 0.04), glass_mat, Vector3(0.0, 1.58, -1.56), Vector3(-24.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.90, 0.10, 1.05), body_mat, Vector3(0.0, 2.20, -0.92))
+	for sx in [-1.0, 1.0]:
+		_add_box(chassis, Vector3(0.03, 0.56, 1.05), glass_mat, Vector3(sx * 0.99, 1.58, -0.82))
+		_add_box(chassis, Vector3(0.16, 0.10, 0.12), body_mat, Vector3(sx * 1.08, 1.24, -1.10))
+	_add_lights_pair(chassis, hl_mat, bl_mat, 0.72, 0.82, -2.46, 0.78, 0.92, 2.49, out)
+
+
+static func _build_delivery(root: Node3D, chassis: Node3D, body_mat: StandardMaterial3D, hl_mat: StandardMaterial3D, bl_mat: StandardMaterial3D, out: Dictionary) -> void:
+	var dark_mat := _get_shared_mat("dark_metal")
+	var trim_mat := _get_shared_mat("trim_black")
+	var glass_mat := _get_shared_mat("glass_tinted")
+	var interior_mat := _get_shared_mat("interior")
+	var seat_mat := _get_shared_mat("seat_leather")
+	var chrome_mat := _get_shared_mat("chrome")
+	var box_mat := _make_simple_mat(Color("#e6e3dc"), 0.55, 0.12)
+	var wr := 0.42
+	_attach_car_wheels(root, wr, 0.30, 1.02, -1.85, 1.85, false, out)
+	out["wheelbase"] = 3.70
+	out["track_width"] = 2.04
+	out["seat_pos"] = Vector3(-0.46, 0.96, -1.35)
+	out["exit_offset"] = Vector3(-1.62, 0.0, -1.2)
+	_add_box(chassis, Vector3(2.08, 0.28, 6.20), dark_mat, Vector3(0.0, 0.44, 0.0))
+	# Cab
+	_add_box(chassis, Vector3(2.10, 1.15, 2.05), body_mat, Vector3(0.0, 1.10, -2.02))
+	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.46, 0.46, 0.94, -2.72, -1.35, false)
+	_add_box(chassis, Vector3(1.92, 0.78, 0.04), glass_mat, Vector3(0.0, 1.98, -2.86), Vector3(-14.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(2.06, 0.12, 1.48), body_mat, Vector3(0.0, 2.40, -2.02))
+	# Cargo box
+	_add_box(chassis, Vector3(2.26, 2.38, 4.18), box_mat, Vector3(0.0, 1.82, 0.98))
+	_add_box(chassis, Vector3(2.28, 0.26, 4.20), trim_mat, Vector3(0.0, 0.68, 0.98))
+	var logo_mat := _get_sign_mat("SOLARA EXPRESS", Color("#e0a458"), Color("#18242e"), 0.5)
+	for sx in [-1.0, 1.0]:
+		_add_box(chassis, Vector3(0.03, 0.72, 2.85), logo_mat, Vector3(sx * 1.14, 1.96, 0.98))
+		_add_box(chassis, Vector3(0.18, 0.22, 0.10), dark_mat, Vector3(sx * 1.16, 1.62, -2.35))
+	_add_lights_pair(chassis, hl_mat, bl_mat, 0.76, 0.86, -3.05, 0.84, 0.92, 3.08, out)
+
+
+static func _build_bus(root: Node3D, chassis: Node3D, body_mat: StandardMaterial3D, hl_mat: StandardMaterial3D, bl_mat: StandardMaterial3D, out: Dictionary) -> void:
+	var dark_mat := _get_shared_mat("dark_metal")
+	var trim_mat := _get_shared_mat("trim_black")
+	var glass_mat := _get_shared_mat("glass_tinted")
+	var interior_mat := _get_shared_mat("interior")
+	var seat_mat := _get_shared_mat("seat_leather")
+	var chrome_mat := _get_shared_mat("chrome")
+	var wr := 0.46
+	_attach_car_wheels(root, wr, 0.32, 1.14, -2.95, 2.65, false, out)
+	out["wheelbase"] = 5.60
+	out["track_width"] = 2.28
+	out["seat_pos"] = Vector3(-0.62, 0.98, -3.55)
+	out["exit_offset"] = Vector3(-1.78, 0.0, -3.2)
+	for wz in [-2.95, 2.65]:
+		for sx in [-1.0, 1.0]:
+			_build_wheel_arch(chassis, wr + 0.08, 0.16, sx * 1.20, wr, wz, trim_mat)
+	_add_box(chassis, Vector3(2.38, 0.28, 9.20), dark_mat, Vector3(0.0, 0.48, 0.0))
+	_add_box(chassis, Vector3(2.46, 1.05, 9.10), body_mat, Vector3(0.0, 1.08, 0.0))
+	_add_box(chassis, Vector3(2.46, 0.42, 9.10), body_mat, Vector3(0.0, 2.86, 0.0))
+	_add_box(chassis, Vector3(2.38, 0.14, 9.05), _make_simple_mat(Color("#e8e4dc"), 0.55, 0.1), Vector3(0.0, 3.12, 0.0))
+	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.62, 0.62, 0.96, -4.18, -3.55, false)
+	# Panoramic bus windows
+	_add_box(chassis, Vector3(2.32, 1.05, 0.05), glass_mat, Vector3(0.0, 2.12, -4.55))
+	_add_box(chassis, Vector3(2.32, 0.95, 0.05), glass_mat, Vector3(0.0, 2.12, 4.55))
+	for sx in [-1.0, 1.0]:
+		_add_box(chassis, Vector3(0.04, 1.05, 8.65), glass_mat, Vector3(sx * 1.22, 2.12, 0.0))
+		for pz in [-3.2, -1.2, 0.8, 2.8]:
+			_add_box(chassis, Vector3(0.08, 1.15, 0.16), trim_mat, Vector3(sx * 1.23, 2.12, pz))
+	var dest_sign := _get_sign_mat("SOLARA BAY TRANSIT", Color("#e0a458"), Color("#0e1318"), 1.6)
+	_add_box(chassis, Vector3(1.88, 0.28, 0.06), dest_sign, Vector3(0.0, 2.86, -4.58))
+	_add_lights_pair(chassis, hl_mat, bl_mat, 0.88, 0.86, -4.56, 0.92, 0.96, 4.56, out)
 
 
 static func _add_cabin_interior(
@@ -838,11 +977,15 @@ static func _add_cabin_interior(
 	seat_z: float,
 	has_rear_bench: bool
 ) -> void:
-	# Dashboard & instrument binnacle
+	# Dashboard, illuminated gauge cluster & gear selector
 	_add_box(parent, Vector3(1.42, 0.24, 0.34), interior_mat, Vector3(0.0, seat_y + 0.32, dash_z))
 	_add_box(parent, Vector3(0.42, 0.08, 0.16), dark_mat, Vector3(driver_x, seat_y + 0.45, dash_z))
-	# Center console
+	var gauge_mat := _make_emissive_lens_mat(Color("#12262e"), Color("#4ba3a6"), 0.85, true)
+	_add_box(parent, Vector3(0.32, 0.06, 0.04), gauge_mat, Vector3(driver_x, seat_y + 0.44, dash_z + 0.09))
+	# Center console & gear shifter
 	_add_box(parent, Vector3(0.24, 0.22, 0.96), interior_mat, Vector3(0.0, seat_y + 0.08, dash_z + 0.52))
+	_add_cyl(parent, 0.015, 0.020, 0.16, chrome_mat, Vector3(0.0, seat_y + 0.24, dash_z + 0.44), Vector3(-12.0, 0.0, 0.0))
+	_add_capsule(parent, 0.025, 0.05, dark_mat, Vector3(0.0, seat_y + 0.32, dash_z + 0.42))
 	# Tilted steering wheel & column
 	_add_cyl(parent, 0.028, 0.028, 0.26, dark_mat, Vector3(driver_x, seat_y + 0.32, dash_z + 0.22), Vector3(68.0, 0.0, 0.0))
 	_add_steering_wheel(parent, Vector3(driver_x, seat_y + 0.36, dash_z + 0.32), 0.165, dark_mat, chrome_mat)
@@ -890,6 +1033,8 @@ static func _add_lights_pair(
 	bl_z: float,
 	out: Dictionary
 ) -> void:
+	var ind_l_mat: StandardMaterial3D = out.get("ind_l_mat", null)
+	var ind_r_mat: StandardMaterial3D = out.get("ind_r_mat", null)
 	for sx in [-1.0, 1.0]:
 		var hl_mesh := _add_box(chassis, Vector3(0.32, 0.12, 0.06), hl_mat, Vector3(sx * hl_x, hl_y, hl_z), Vector3.ZERO, "Headlight")
 		out["headlights"].append(hl_mesh)
@@ -908,6 +1053,10 @@ static func _add_lights_pair(
 
 		var bl_mesh := _add_box(chassis, Vector3(0.34, 0.11, 0.06), bl_mat, Vector3(sx * bl_x, bl_y, bl_z), Vector3.ZERO, "Brakelight")
 		out["brakelights"].append(bl_mesh)
+		var imat := ind_l_mat if sx < 0.0 else ind_r_mat
+		if imat != null:
+			_add_box(chassis, Vector3(0.11, 0.08, 0.05), imat, Vector3(sx * (hl_x + 0.19), hl_y, hl_z), Vector3.ZERO, "IndFront")
+			_add_box(chassis, Vector3(0.11, 0.08, 0.05), imat, Vector3(sx * (bl_x + 0.20), bl_y, bl_z), Vector3.ZERO, "IndRear")
 
 
 static func _attach_police_lightbar(
