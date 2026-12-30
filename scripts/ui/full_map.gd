@@ -242,7 +242,7 @@ func _build_ui() -> void:
 	title_vb.add_child(title_lbl)
 
 	var sub_lbl := Label.new()
-	sub_lbl.text = "11 Districts · 8 Venues · Click or tap anywhere to place a GPS waypoint"
+	sub_lbl.text = "%d Districts · %d Venues · Click or tap anywhere to place a GPS waypoint" % [CityData.DISTRICTS.size(), CityData.SHOPS.size()]
 	sub_lbl.add_theme_color_override("font_color", COL_IVORY_MUTED)
 	sub_lbl.add_theme_font_size_override("font_size", 12)
 	title_vb.add_child(sub_lbl)
@@ -479,18 +479,12 @@ func _refresh_side_panel() -> void:
 
 func _start_side_job(job_type: String) -> void:
 	_play_click()
-	var jm := _find_job_manager()
-	if jm != null and jm.has_method("start_job"):
-		jm.call("start_job", job_type)
 	job_start_requested.emit(job_type)
 	close()
 
 
 func _cancel_side_job() -> void:
 	_play_click()
-	var jm := _find_job_manager()
-	if jm != null and jm.has_method("cancel_job"):
-		jm.call("cancel_job")
 	job_cancel_requested.emit()
 	_refresh_side_panel()
 
@@ -644,6 +638,9 @@ func _get_player_pos_2d() -> Vector2:
 
 
 func _get_player_forward_2d() -> Vector2:
+	if GameState.in_interior:
+		var iyaw := GameState.get_world_player_yaw()
+		return Vector2(-sin(iyaw), -cos(iyaw)).normalized()
 	var node: Node3D = null
 	if GameState.in_vehicle and is_instance_valid(GameState.current_vehicle) and GameState.current_vehicle is Node3D:
 		node = GameState.current_vehicle as Node3D
@@ -654,7 +651,7 @@ func _get_player_forward_2d() -> Vector2:
 		var f2 := Vector2(fwd.x, fwd.z)
 		if f2.length_squared() > 0.0001:
 			return f2.normalized()
-	return Vector2(-sin(GameState.player_yaw), -cos(GameState.player_yaw)).normalized()
+	return Vector2(-sin(GameState.get_world_player_yaw()), -cos(GameState.get_world_player_yaw())).normalized()
 
 
 func _extract_target(info: Dictionary) -> Dictionary:
@@ -694,16 +691,58 @@ func _draw_map() -> void:
 		var br := _world_to_screen(CityData.WORLD_HALF, CityData.WORLD_HALF)
 		_map_canvas.draw_texture_rect(tex, Rect2(tl, br - tl), false)
 
-	# World border grid
 	var wt := _world_to_screen(-CityData.WORLD_HALF, -CityData.WORLD_HALF)
 	var wb := _world_to_screen(CityData.WORLD_HALF, CityData.WORLD_HALF)
 	_map_canvas.draw_rect(Rect2(wt, wb - wt), Color(COL_BORDER.r, COL_BORDER.g, COL_BORDER.b, 0.25), false, 1.5)
 
-	# 2. Roads
+	# 2. Parks & Parking Lots
+	for park in CityData.PARKS:
+		var pr: Rect2 = park["rect"]
+		var p_tl := _world_to_screen(pr.position.x, pr.position.y)
+		var p_br := _world_to_screen(pr.end.x, pr.end.y)
+		var pcol := Color(0.28, 0.44, 0.30, 0.72) if String(park.get("kind", "")) != "plaza" else Color(0.32, 0.37, 0.42, 0.70)
+		_map_canvas.draw_rect(Rect2(p_tl, p_br - p_tl), pcol)
+
+	for lot in CityData.PARKING_LOTS:
+		var lr: Rect2 = lot["rect"]
+		var l_tl := _world_to_screen(lr.position.x, lr.position.y)
+		var l_br := _world_to_screen(lr.end.x, lr.end.y)
+		_map_canvas.draw_rect(Rect2(l_tl, l_br - l_tl), Color("#252d36"))
+
+	# 3. Registered Building Footprints
+	var col_bldg := Color(0.08, 0.11, 0.15, 0.90)
+	var col_bldg_edge := Color(0.45, 0.54, 0.64, 0.32)
+	for rec in CityData.get_building_footprints():
+		var c: Vector3 = rec.get("center", rec.get("pos", Vector3.ZERO))
+		var bsz: Vector3 = rec.get("size", Vector3.ZERO)
+		if bsz.x <= 0.5 or bsz.z <= 0.5:
+			continue
+		var yaw := float(rec.get("yaw", 0.0))
+		var ca := cos(yaw)
+		var sa := sin(yaw)
+		var hx := bsz.x * 0.5
+		var hz := bsz.z * 0.5
+		var pts := PackedVector2Array()
+		var corners: Array[Vector2] = [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]
+		for corner in corners:
+			var wx: float = c.x + corner.x * ca - corner.y * sa
+			var wz: float = c.z + corner.x * sa + corner.y * ca
+			pts.append(_world_to_screen(wx, wz))
+		_map_canvas.draw_colored_polygon(pts, col_bldg)
+		pts.append(pts[0])
+		_map_canvas.draw_polyline(pts, col_bldg_edge, 0.8)
+
+	# 4. Roads (Secondary, Primary, Outer Cay)
 	var rw := maxf(3.0, CityData.ROAD_WIDTH * _px_per_m)
 	var col_road := Color("#2e3844")
 	var col_curb := Color("#4e5c6b")
 	var col_center := Color(0.91, 0.71, 0.28, 0.50)
+
+	for sr in CityData.SECONDARY_ROADS:
+		var sa_p: Vector2 = sr["from"]
+		var sb_p: Vector2 = sr["to"]
+		var sw_px := maxf(2.0, float(sr.get("width", 10.0)) * _px_per_m)
+		_map_canvas.draw_line(_world_to_screen(sa_p.x, sa_p.y), _world_to_screen(sb_p.x, sb_p.y), Color("#28313c"), sw_px)
 
 	for rx in CityData.ROAD_XS:
 		var a := _world_to_screen(rx, -540.0)
@@ -719,23 +758,57 @@ func _draw_map() -> void:
 		_map_canvas.draw_line(a, b, col_road, rw)
 		_map_canvas.draw_line(a, b, col_center, 1.0)
 
-	# 3. Harbor Bridges & Boardwalk & Marina
+	for ocr in CityData.OUTER_CAY_ROADS:
+		var oa: Vector2 = ocr["from"]
+		var ob: Vector2 = ocr["to"]
+		_map_canvas.draw_line(_world_to_screen(oa.x, oa.y), _world_to_screen(ob.x, ob.y), col_road, maxf(2.5, float(ocr.get("width", 14.0)) * _px_per_m))
+
+	# 5. Harbor Bridges, Sunset Boardwalk, Ocean Pier, Port Seawall/Docks & Marina
 	for bx in [-120.0, 80.0]:
 		var ba := _world_to_screen(bx, 480.0)
 		var bb := _world_to_screen(bx, 680.0)
 		_map_canvas.draw_line(ba, bb, Color("#d4b47a"), rw + 2.5)
 		_map_canvas.draw_line(ba, bb, Color("#667c8c"), rw)
 
-	var bw_tl := _world_to_screen(342.0, 100.0)
-	var bw_br := _world_to_screen(360.0, 340.0)
-	_map_canvas.draw_rect(Rect2(bw_tl, bw_br - bw_tl), Color("#8c6443"))
+	var col_wood := Color("#8c6443")
+	for rect_item in [CityData.BOARDWALK_RECT, CityData.OCEAN_PIER_RECT, CityData.OCEAN_PIER_PAVILION_RECT, CityData.MARINA_MAIN_PIER_RECT]:
+		var rr: Rect2 = rect_item
+		var rtl := _world_to_screen(rr.position.x, rr.position.y)
+		var rbr := _world_to_screen(rr.end.x, rr.end.y)
+		_map_canvas.draw_rect(Rect2(rtl, rbr - rtl), col_wood)
 
-	for mx in [205.0, 240.0, 275.0, 305.0]:
-		var ma := _world_to_screen(mx, 496.0)
-		var mb := _world_to_screen(mx, 545.0)
-		_map_canvas.draw_line(ma, mb, Color("#8c6443"), maxf(2.0, 4.0 * _px_per_m))
+	var sw_tl := _world_to_screen(CityData.PORT_SEAWALL_RECT.position.x, CityData.PORT_SEAWALL_RECT.position.y)
+	var sw_br := _world_to_screen(CityData.PORT_SEAWALL_RECT.end.x, CityData.PORT_SEAWALL_RECT.end.y)
+	_map_canvas.draw_rect(Rect2(sw_tl, sw_br - sw_tl), Color("#4e5964"))
 
-	# 4. All 11 District Labels & subtle radii
+	for dock in CityData.PORT_DOCK_RECTS:
+		var dtl := _world_to_screen(dock.position.x, dock.position.y)
+		var dbr := _world_to_screen(dock.end.x, dock.end.y)
+		_map_canvas.draw_rect(Rect2(dtl, dbr - dtl), Color("#5b6873"))
+
+	var p2 := _get_player_pos_2d()
+	var p_ui := _world_to_screen(p2.x, p2.y)
+
+	# 6. A* Road Route to Custom GPS or Active Mission
+	var m_t := _extract_target(GameState.active_mission_info)
+	if GameState.has_custom_waypoint:
+		var wp2 := Vector2(GameState.custom_waypoint.x, GameState.custom_waypoint.z)
+		var route := CityData.compute_road_path(p2, wp2)
+		if route.size() >= 2:
+			var ui_r := PackedVector2Array()
+			for rpt in route:
+				ui_r.append(_world_to_screen(rpt.x, rpt.y))
+			_map_canvas.draw_polyline(ui_r, Color(COL_TEAL.r, COL_TEAL.g, COL_TEAL.b, 0.88), 3.0, true)
+	elif bool(m_t["valid"]):
+		var mroute := CityData.compute_road_path(p2, m_t["pos"])
+		if mroute.size() >= 2:
+			var ui_mr := PackedVector2Array()
+			for rpt in mroute:
+				ui_mr.append(_world_to_screen(rpt.x, rpt.y))
+			_map_canvas.draw_polyline(ui_mr, Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.72), 2.5, true)
+
+	# 7. All District Labels (with greedy vertical nudge so neighbors never overlap)
+	var placed_pills: Array[Rect2] = []
 	for d in CityData.DISTRICTS:
 		var dp := _world_to_screen(float(d["x"]), float(d["z"]))
 		var dr := float(d["radius"]) * _px_per_m
@@ -743,17 +816,27 @@ func _draw_map() -> void:
 		_map_canvas.draw_arc(dp, dr, 0.0, TAU, 48, Color(dc.r, dc.g, dc.b, 0.14), 1.2, true)
 		if font != null:
 			var dname := String(d["name"]).to_upper()
-			var tsz := font.get_string_size(dname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-			var pill := Rect2(dp.x - tsz.x * 0.5 - 7.0, dp.y - 9.0, tsz.x + 14.0, 18.0)
+			var tsz := font.get_string_size(dname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+			var pill := Rect2(dp.x - tsz.x * 0.5 - 6.0, dp.y - 8.5, tsz.x + 12.0, 17.0)
+			for attempt in range(4):
+				var collided := false
+				for prev in placed_pills:
+					if pill.intersects(prev):
+						pill.position.y = prev.end.y + 3.0
+						collided = true
+						break
+				if not collided:
+					break
+			placed_pills.append(pill)
 			var psb := StyleBoxFlat.new()
-			psb.bg_color = Color(0.047, 0.071, 0.094, 0.72)
+			psb.bg_color = Color(0.047, 0.071, 0.094, 0.78)
 			psb.border_color = Color(dc.r, dc.g, dc.b, 0.45)
 			psb.set_border_width_all(1)
 			psb.set_corner_radius_all(6)
 			_map_canvas.draw_style_box(psb, pill)
-			_map_canvas.draw_string(font, Vector2(dp.x - tsz.x * 0.5, dp.y + 4.0), dname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, dc.lightened(0.15))
+			_map_canvas.draw_string(font, Vector2(pill.position.x + 6.0, pill.position.y + 12.5), dname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dc.lightened(0.15))
 
-	# 5. All 8 Shop Markers
+	# 8. All Shop Markers (9 venues)
 	for shop in CityData.SHOPS:
 		var sp := _world_to_screen(float(shop["x"]), float(shop["z"]))
 		var scol: Color = shop["color"]
@@ -765,20 +848,30 @@ func _draw_map() -> void:
 			_map_canvas.draw_string(font, Vector2(sp.x - ssz.x * 0.5 + 1.0, sp.y - 10.0), sname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0, 0, 0, 0.85))
 			_map_canvas.draw_string(font, Vector2(sp.x - ssz.x * 0.5, sp.y - 11.0), sname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_IVORY)
 
-	var p2 := _get_player_pos_2d()
-	var p_ui := _world_to_screen(p2.x, p2.y)
+	# 9. Active Vehicle & Moored Boats
+	if not GameState.in_vehicle and is_instance_valid(GameState.active_vehicle_ref) and GameState.active_vehicle_ref is Node3D:
+		var av := (GameState.active_vehicle_ref as Node3D).global_position
+		var av_ui := _world_to_screen(av.x, av.z)
+		_map_canvas.draw_rect(Rect2(av_ui - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), COL_IVORY)
+		_map_canvas.draw_rect(Rect2(av_ui - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), COL_SAGE)
 
-	# 6. Custom GPS Waypoint
+	for veh in get_tree().get_nodes_in_group("vehicles"):
+		if is_instance_valid(veh) and veh is Node3D and String(veh.get("vehicle_type")) == "boat":
+			var bp := (veh as Node3D).global_position
+			var b_ui := _world_to_screen(bp.x, bp.z)
+			_map_canvas.draw_circle(b_ui, 5.5, Color("#0c1218"))
+			_map_canvas.draw_circle(b_ui, 3.8, Color("#63d2d8"))
+
+	# 10. Custom GPS Waypoint
 	if GameState.has_custom_waypoint:
 		var wp_ui := _world_to_screen(GameState.custom_waypoint.x, GameState.custom_waypoint.z)
-		_draw_dashed_line(p_ui, wp_ui, Color(COL_TEAL.r, COL_TEAL.g, COL_TEAL.b, 0.85), 2.5, 10.0, 6.0)
 		var pr := 10.0 + 4.0 * (0.5 + 0.5 * sin(_pulse_time * 4.5))
 		_map_canvas.draw_arc(wp_ui, pr, 0.0, TAU, 32, COL_TEAL, 2.0, true)
 		_map_canvas.draw_circle(wp_ui, 6.0, COL_TEAL)
 		if font != null:
 			_map_canvas.draw_string(font, wp_ui + Vector2(10.0, 4.0), "GPS WAYPOINT", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_TEAL)
 
-	# 7. Active Job Beacon
+	# 11. Active Job Beacon
 	var j_t := _extract_target(GameState.active_job_info)
 	if bool(j_t["valid"]):
 		var jp: Vector2 = j_t["pos"]
@@ -789,8 +882,7 @@ func _draw_map() -> void:
 		if font != null:
 			_map_canvas.draw_string(font, j_ui + Vector2(10.0, 4.0), "SIDE JOB", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_TEAL)
 
-	# 8. Active Mission Beacon
-	var m_t := _extract_target(GameState.active_mission_info)
+	# 12. Active Mission Beacon
 	if bool(m_t["valid"]):
 		var mp: Vector2 = m_t["pos"]
 		var m_ui := _world_to_screen(mp.x, mp.y)
@@ -800,7 +892,7 @@ func _draw_map() -> void:
 		if font != null:
 			_map_canvas.draw_string(font, m_ui + Vector2(12.0, 4.0), "MISSION", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_AMBER)
 
-	# 9. Police Blips
+	# 13. Police Blips
 	if GameState.wanted_stars > 0:
 		var flash := int(Time.get_ticks_msec() / 220) % 2 == 0
 		var c_col := Color("#ef4444") if flash else Color("#3b82f6")
@@ -809,7 +901,7 @@ func _draw_map() -> void:
 			_map_canvas.draw_circle(cp, 5.5, Color.WHITE)
 			_map_canvas.draw_circle(cp, 3.8, c_col)
 
-	# 10. Player Cursor
+	# 14. Player Cursor
 	var fwd := _get_player_forward_2d()
 	var perp := Vector2(-fwd.y, fwd.x)
 	var tip := p_ui + fwd * 11.0
@@ -819,6 +911,28 @@ func _draw_map() -> void:
 	_map_canvas.draw_arc(p_ui, 14.0, 0.0, TAU, 28, Color(COL_IVORY.r, COL_IVORY.g, COL_IVORY.b, 0.35), 1.5, true)
 	_map_canvas.draw_colored_polygon(PackedVector2Array([tip, lv, bv, rv]), COL_IVORY)
 	_map_canvas.draw_polyline(PackedVector2Array([tip, lv, bv, rv, tip]), Color("#0c1218"), 1.8, true)
+
+	# 15. Compact Map Legend (bottom-left of canvas)
+	if font != null:
+		var leg_rect := Rect2(12.0, sz.y - 34.0, 386.0, 22.0)
+		var lsb := StyleBoxFlat.new()
+		lsb.bg_color = Color(0.047, 0.071, 0.094, 0.84)
+		lsb.border_color = COL_BORDER
+		lsb.set_border_width_all(1)
+		lsb.set_corner_radius_all(6)
+		_map_canvas.draw_style_box(lsb, leg_rect)
+		var lx := leg_rect.position.x + 10.0
+		var ly := leg_rect.position.y + 11.0
+		for entry in [
+			{"c": COL_AMBER, "t": "Mission"},
+			{"c": COL_TEAL, "t": "GPS/Job"},
+			{"c": COL_SAGE, "t": "Car"},
+			{"c": Color("#63d2d8"), "t": "Boat"},
+			{"c": COL_CORAL, "t": "Police"},
+		]:
+			_map_canvas.draw_circle(Vector2(lx, ly), 3.8, entry["c"])
+			_map_canvas.draw_string(font, Vector2(lx + 7.0, ly + 3.5), String(entry["t"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_IVORY_SOFT)
+			lx += 74.0
 
 
 func _draw_dashed_line(a: Vector2, b: Vector2, col: Color, width: float, dash: float, gap: float) -> void:

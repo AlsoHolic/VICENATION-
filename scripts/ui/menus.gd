@@ -74,12 +74,19 @@ var _pause_load_btn: Button
 var _pause_status_lbl: Label
 var _pause_quality_btns: Dictionary = {}
 var _pause_touch_btn: Button
+var _pause_cam_btn: Button
 var _master_slider: HSlider
 var _music_slider: HSlider
 var _sfx_slider: HSlider
+var _amb_slider: HSlider
+var _veh_slider: HSlider
+var _ui_slider: HSlider
 var _master_val_lbl: Label
 var _music_val_lbl: Label
 var _sfx_val_lbl: Label
+var _amb_val_lbl: Label
+var _veh_val_lbl: Label
+var _ui_val_lbl: Label
 
 
 func _ready() -> void:
@@ -394,16 +401,22 @@ func _build_main_menu() -> void:
 	# Left-docked editorial card floating over live aerial camera of Solara Bay
 	var card := PanelContainer.new()
 	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	card.offset_left = 44
-	card.offset_right = 468
-	card.offset_top = -310
-	card.offset_bottom = 310
-	card.add_theme_stylebox_override("panel", _make_style(COL_PANEL, Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.35), 18, 26, 24))
+	card.offset_left = 36
+	card.offset_right = 460
+	card.offset_top = -290
+	card.offset_bottom = 290
+	card.add_theme_stylebox_override("panel", _make_style(COL_PANEL, Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.35), 18, 22, 18))
 	_main_menu_root.add_child(card)
 
+	var mm_scroll := ScrollContainer.new()
+	mm_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mm_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	card.add_child(mm_scroll)
+
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
-	card.add_child(vb)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	mm_scroll.add_child(vb)
 
 	var eyebrow := Label.new()
 	eyebrow.text = "SOLARA BAY · OPEN WORLD ACTION"
@@ -418,7 +431,7 @@ func _build_main_menu() -> void:
 	vb.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "Take back the sunlit coast from Vega Logistics across 11 districts, 8 enterable venues, and 10 story missions."
+	subtitle.text = "Take back the sunlit coast from Vega Logistics across %d districts, %d enterable venues, and 10 story missions." % [CityData.DISTRICTS.size(), CityData.SHOPS.size()]
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.add_theme_color_override("font_color", COL_IVORY_SOFT)
 	subtitle.add_theme_font_size_override("font_size", 12)
@@ -528,22 +541,31 @@ func _refresh_main_menu() -> void:
 
 func _on_main_play_pressed() -> void:
 	_play_click()
-	# Preserve user-selected protagonist, quality preset, touch & audio settings across reset
+	# Preserve user-selected protagonist, quality preset, camera mode, touch & all 6 audio bus levels
 	var keep_prot := GameState.protagonist_id
 	var keep_qual := GameState.quality_preset
 	var keep_touch := GameState.touch_enabled
+	var keep_cam := GameState.camera_mode
 	var keep_master := GameState.master_volume
 	var keep_music := GameState.music_volume
 	var keep_sfx := GameState.sfx_volume
+	var keep_amb := GameState.ambience_volume
+	var keep_veh := GameState.vehicle_volume
+	var keep_ui := GameState.ui_volume
 
 	GameState.reset_new_game()
 	GameState.set_protagonist(keep_prot)
 	GameState.set_quality(keep_qual)
+	GameState.set_camera_mode(keep_cam)
 	GameState.touch_enabled = keep_touch
 	GameState.master_volume = keep_master
 	GameState.music_volume = keep_music
 	GameState.sfx_volume = keep_sfx
+	GameState.ambience_volume = keep_amb
+	GameState.vehicle_volume = keep_veh
+	GameState.ui_volume = keep_ui
 	GameState.emit_settings()
+	SaveSystem.save_settings()
 
 	_close_all_modals(true)
 	play_requested.emit()
@@ -552,12 +574,7 @@ func _on_main_play_pressed() -> void:
 
 func _on_main_continue_pressed() -> void:
 	_play_click()
-	if SaveSystem.load_game():
-		_close_all_modals(true)
-		continue_requested.emit()
-		GameState.notify("Welcome Back", "Loaded saved progress in Solara Bay", "success")
-	else:
-		GameState.notify("Load Failed", "Could not read save file", "warning")
+	continue_requested.emit()
 
 
 # ================= 2. SHOP / SAFEHOUSE MODAL =================
@@ -728,11 +745,9 @@ func _refresh_shop_modal() -> void:
 
 func _trigger_shop_buy(shop_id: String, item_id: String) -> void:
 	var ss := _find_shop_system()
-	var res := {"ok": false, "message": ""}
+	var res := {"ok": false, "message": "Shop system unavailable"}
 	if ss != null and ss.has_method("buy_item"):
 		res = ss.call("buy_item", shop_id, item_id)
-	else:
-		res = _fallback_shop_buy(shop_id, item_id)
 
 	var ok := bool(res.get("ok", false))
 	var msg := String(res.get("message", ""))
@@ -740,68 +755,6 @@ func _trigger_shop_buy(shop_id: String, item_id: String) -> void:
 	_shop_status_lbl.add_theme_color_override("font_color", COL_SAGE if ok else COL_CORAL)
 	shop_item_bought.emit(shop_id, item_id, res)
 	_refresh_shop_modal()
-
-
-func _fallback_shop_buy(shop_id: String, item_id: String) -> Dictionary:
-	var shop := CityData.get_shop(shop_id)
-	if shop.is_empty():
-		return {"ok": false, "message": "Shop unavailable"}
-	var item: Dictionary = {}
-	for raw in shop.get("items", []):
-		var d: Dictionary = raw
-		if String(d.get("id", "")) == item_id:
-			item = d
-			break
-	if item.is_empty():
-		return {"ok": false, "message": "Item unavailable"}
-	var price := int(item.get("price", 0))
-	if shop_id == "clothing" and GameState.owned_outfits.has(item_id):
-		GameState.set_outfit(item_id)
-		return {"ok": true, "message": "Equipped %s" % item["name"]}
-	if price > 0 and not GameState.spend_money(price):
-		return {"ok": false, "message": "Insufficient funds"}
-	match shop_id:
-		"clothing":
-			GameState.set_outfit(item_id)
-		"guns":
-			if item.has("weapon_id"):
-				GameState.give_weapon(String(item["weapon_id"]), int(item.get("ammo", 24)))
-				GameState.equip_weapon(String(item["weapon_id"]))
-			elif item.has("armor"):
-				GameState.add_armor(float(item["armor"]))
-			elif item_id == "ammo_pack":
-				for w in GameState.owned_weapons:
-					if w != "fists":
-						GameState.give_weapon(w, 24)
-		"food":
-			GameState.heal_player(float(item.get("hp", 25.0)))
-			GameState.regen_stamina(float(item.get("stamina", 35.0)))
-		"barber":
-			GameState.set_appearance(String(item.get("hair_style", GameState.hair_style)), item.get("hair_color", GameState.hair_color))
-		"dealer":
-			var vt := String(item.get("vehicle_type", item_id))
-			if not GameState.owned_vehicles.has(vt):
-				GameState.owned_vehicles.append(vt)
-				GameState.vehicles_changed.emit()
-		"market":
-			var ik := String(item.get("inv_id", item_id))
-			GameState.inventory[ik] = int(GameState.inventory.get(ik, 0)) + 1
-			GameState.inventory_changed.emit()
-		"safehouse":
-			if item_id == "rest_save":
-				GameState.set_time(GameState.time_of_day + 6.0)
-				GameState.heal_player(GameState.max_health)
-				SaveSystem.save_game()
-			elif item_id == "swap_protagonist":
-				GameState.swap_protagonist()
-			elif item.has("outfit_id"):
-				GameState.set_outfit(String(item["outfit_id"]))
-			elif item_id == "refill_stash":
-				GameState.give_weapon("pistol", 24)
-				GameState.inventory["medkit"] = int(GameState.inventory.get("medkit", 0)) + 1
-				GameState.inventory_changed.emit()
-	_play_click()
-	return {"ok": true, "message": "Completed: %s" % item["name"]}
 
 
 # ================= 3. INVENTORY MODAL =================
@@ -990,18 +943,6 @@ func _use_consumable(item_id: String) -> void:
 	var ss := _find_shop_system()
 	if ss != null and ss.has_method("use_inventory_item"):
 		ss.call("use_inventory_item", item_id)
-	else:
-		var cnt := int(GameState.inventory.get(item_id, 0))
-		if cnt > 0:
-			match item_id:
-				"medkit": GameState.heal_player(50.0)
-				"armor_plate": GameState.add_armor(50.0)
-				"energy_drink": GameState.regen_stamina(100.0)
-				"snacks":
-					GameState.heal_player(20.0)
-					GameState.regen_stamina(30.0)
-			GameState.inventory[item_id] = cnt - 1
-			GameState.inventory_changed.emit()
 	_play_click()
 	_refresh_inventory_modal()
 
@@ -1287,9 +1228,6 @@ func _get_mission_catalog() -> Array:
 
 func _start_job_from_phone(job_type: String) -> void:
 	_play_click()
-	var jm := _find_job_manager()
-	if jm != null and jm.has_method("start_job"):
-		jm.call("start_job", job_type)
 	job_selected.emit(job_type)
 	close_modal()
 
@@ -1304,9 +1242,6 @@ func _cancel_job_from_phone() -> void:
 
 func _start_mission_from_phone(idx: int) -> void:
 	_play_click()
-	var mm := _find_mission_manager()
-	if mm != null and mm.has_method("start_mission"):
-		mm.call("start_mission", idx)
 	mission_selected.emit(idx)
 	close_modal()
 
@@ -1322,16 +1257,26 @@ func _retry_mission_from_phone() -> void:
 # ================= 5. PAUSE & SETTINGS MODAL =================
 
 func _build_pause_modal() -> void:
-	_pause_modal = _make_centered_modal_shell(500, 520)
+	_pause_modal = _make_centered_modal_shell(520, 560)
 	add_child(_pause_modal)
 
-	var vb := _get_modal_vbox(_pause_modal)
+	var outer_vb := _get_modal_vbox(_pause_modal)
 
 	var hdr := Label.new()
 	hdr.text = "PAUSED · SOLARA BAY"
 	hdr.add_theme_color_override("font_color", COL_IVORY)
 	hdr.add_theme_font_size_override("font_size", 22)
-	vb.add_child(hdr)
+	outer_vb.add_child(hdr)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_vb.add_child(scroll)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	scroll.add_child(vb)
 
 	var resume_btn := Button.new()
 	resume_btn.text = "RESUME GAME [Esc]"
@@ -1383,17 +1328,34 @@ func _build_pause_modal() -> void:
 		qb.pressed.connect(func() -> void:
 			_play_click()
 			GameState.set_quality(qid)
+			SaveSystem.save_settings()
 		)
 		q_hb.add_child(qb)
 		_pause_quality_btns[qid] = qb
 
+	var ctrl_hb := HBoxContainer.new()
+	ctrl_hb.add_theme_constant_override("separation", 8)
+	vb.add_child(ctrl_hb)
+
 	_pause_touch_btn = Button.new()
 	_pause_touch_btn.text = "Touch Overlay: OFF"
+	_pause_touch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pause_touch_btn.pressed.connect(_toggle_touch_setting)
-	vb.add_child(_pause_touch_btn)
+	ctrl_hb.add_child(_pause_touch_btn)
+
+	_pause_cam_btn = Button.new()
+	_pause_cam_btn.text = "Camera: 3rd Person"
+	_pause_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_cam_btn.pressed.connect(func() -> void:
+		_play_click()
+		GameState.toggle_camera_mode()
+		SaveSystem.save_settings()
+		_refresh_pause_modal()
+	)
+	ctrl_hb.add_child(_pause_cam_btn)
 
 	var mix_lbl := Label.new()
-	mix_lbl.text = "AUDIO LEVELS"
+	mix_lbl.text = "AUDIO LEVELS (6 BUSES)"
 	mix_lbl.add_theme_color_override("font_color", COL_IVORY_MUTED)
 	mix_lbl.add_theme_font_size_override("font_size", 11)
 	vb.add_child(mix_lbl)
@@ -1404,8 +1366,8 @@ func _build_pause_modal() -> void:
 	_master_slider.value_changed.connect(func(v: float) -> void:
 		GameState.master_volume = v
 		_master_val_lbl.text = "%d%%" % int(round(v * 100.0))
-		_apply_master_bus_volume()
 		GameState.emit_settings()
+		SaveSystem.save_settings()
 	)
 	vb.add_child(m_row["row"])
 
@@ -1416,6 +1378,7 @@ func _build_pause_modal() -> void:
 		GameState.music_volume = v
 		_music_val_lbl.text = "%d%%" % int(round(v * 100.0))
 		GameState.emit_settings()
+		SaveSystem.save_settings()
 	)
 	vb.add_child(mu_row["row"])
 
@@ -1426,8 +1389,42 @@ func _build_pause_modal() -> void:
 		GameState.sfx_volume = v
 		_sfx_val_lbl.text = "%d%%" % int(round(v * 100.0))
 		GameState.emit_settings()
+		SaveSystem.save_settings()
 	)
 	vb.add_child(s_row["row"])
+
+	var a_row := _make_slider_row("Ambience", GameState.ambience_volume)
+	_amb_slider = a_row["slider"]
+	_amb_val_lbl = a_row["label"]
+	_amb_slider.value_changed.connect(func(v: float) -> void:
+		GameState.ambience_volume = v
+		_amb_val_lbl.text = "%d%%" % int(round(v * 100.0))
+		GameState.emit_settings()
+		SaveSystem.save_settings()
+	)
+	vb.add_child(a_row["row"])
+
+	var v_row := _make_slider_row("Vehicle", GameState.vehicle_volume)
+	_veh_slider = v_row["slider"]
+	_veh_val_lbl = v_row["label"]
+	_veh_slider.value_changed.connect(func(v: float) -> void:
+		GameState.vehicle_volume = v
+		_veh_val_lbl.text = "%d%%" % int(round(v * 100.0))
+		GameState.emit_settings()
+		SaveSystem.save_settings()
+	)
+	vb.add_child(v_row["row"])
+
+	var u_row := _make_slider_row("UI", GameState.ui_volume)
+	_ui_slider = u_row["slider"]
+	_ui_val_lbl = u_row["label"]
+	_ui_slider.value_changed.connect(func(v: float) -> void:
+		GameState.ui_volume = v
+		_ui_val_lbl.text = "%d%%" % int(round(v * 100.0))
+		GameState.emit_settings()
+		SaveSystem.save_settings()
+	)
+	vb.add_child(u_row["row"])
 
 	var quit_btn := Button.new()
 	quit_btn.text = "Quit to Main Menu"
@@ -1446,7 +1443,7 @@ func _make_slider_row(name_str: String, init_val: float) -> Dictionary:
 
 	var nl := Label.new()
 	nl.text = name_str
-	nl.custom_minimum_size = Vector2(64, 0)
+	nl.custom_minimum_size = Vector2(72, 0)
 	nl.add_theme_color_override("font_color", COL_IVORY_SOFT)
 	nl.add_theme_font_size_override("font_size", 12)
 	hb.add_child(nl)
@@ -1475,13 +1472,22 @@ func _refresh_pause_modal() -> void:
 	_pause_load_btn.disabled = not SaveSystem.has_save()
 	_refresh_quality_buttons()
 	_style_btn(_pause_touch_btn, COL_TEAL if GameState.touch_enabled else COL_IVORY, GameState.touch_enabled, 12)
-	_pause_touch_btn.text = "Touch Overlay: %s" % ("ON" if GameState.touch_enabled else "OFF")
+	_pause_touch_btn.text = "Touch: %s" % ("ON" if GameState.touch_enabled else "OFF")
+	var is_fp := GameState.camera_mode == "first_person"
+	_style_btn(_pause_cam_btn, COL_AMBER if is_fp else COL_TEAL, is_fp, 12)
+	_pause_cam_btn.text = "Cam: 1st Person" if is_fp else "Cam: 3rd Person"
 	_master_slider.set_value_no_signal(GameState.master_volume)
 	_master_val_lbl.text = "%d%%" % int(round(GameState.master_volume * 100.0))
 	_music_slider.set_value_no_signal(GameState.music_volume)
 	_music_val_lbl.text = "%d%%" % int(round(GameState.music_volume * 100.0))
 	_sfx_slider.set_value_no_signal(GameState.sfx_volume)
 	_sfx_val_lbl.text = "%d%%" % int(round(GameState.sfx_volume * 100.0))
+	_amb_slider.set_value_no_signal(GameState.ambience_volume)
+	_amb_val_lbl.text = "%d%%" % int(round(GameState.ambience_volume * 100.0))
+	_veh_slider.set_value_no_signal(GameState.vehicle_volume)
+	_veh_val_lbl.text = "%d%%" % int(round(GameState.vehicle_volume * 100.0))
+	_ui_slider.set_value_no_signal(GameState.ui_volume)
+	_ui_val_lbl.text = "%d%%" % int(round(GameState.ui_volume * 100.0))
 
 
 func _on_pause_save_pressed() -> void:
@@ -1518,12 +1524,11 @@ func _toggle_touch_setting() -> void:
 	_play_click()
 	GameState.touch_enabled = not GameState.touch_enabled
 	GameState.emit_settings()
+	SaveSystem.save_settings()
 
 
 func _apply_master_bus_volume() -> void:
-	if AudioServer.get_bus_count() > 0:
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(GameState.master_volume, 0.001)))
-		AudioServer.set_bus_mute(0, GameState.master_volume <= 0.005)
+	GameState.apply_audio_volumes()
 
 
 # ================= MODAL SHELL & NODE DISCOVERY =================

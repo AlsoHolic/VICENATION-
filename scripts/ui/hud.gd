@@ -136,7 +136,7 @@ func get_minimap() -> MinimapWidget:
 func _sync_visibility() -> void:
 	var show_hud := not GameState.in_menu and not GameState.is_paused and not _map_open
 	_root.visible = show_hud
-	_reticle.visible = show_hud and not _modal_open and not GameState.in_vehicle and GameState.active_weapon != "fists"
+	_reticle.visible = show_hud and not _modal_open and not GameState.in_vehicle and GameState.is_aiming and GameState.active_weapon != "fists"
 
 
 func _sync_all() -> void:
@@ -177,7 +177,7 @@ func _process(delta: float) -> void:
 	_update_live_distances()
 	if GameState.in_vehicle:
 		_update_vehicle_telemetry()
-	_reticle.visible = not _modal_open and not GameState.in_vehicle and GameState.active_weapon != "fists"
+	_reticle.visible = not _modal_open and not GameState.in_vehicle and GameState.is_aiming and GameState.active_weapon != "fists"
 	if _reticle.visible:
 		_reticle.queue_redraw()
 
@@ -512,31 +512,28 @@ func _build_ui() -> void:
 	tr_vb.add_child(strip_hb)
 
 	var btn_map := Button.new()
-	btn_map.text = "Map [M]"
+	btn_map.text = "Map" if GameState.touch_enabled else "Map [M]"
 	_style_strip_button(btn_map, COL_TEAL)
 	btn_map.pressed.connect(func() -> void:
 		_play_click()
-		get_tree().call_group("full_map", "open")
 		map_requested.emit()
 	)
 	strip_hb.add_child(btn_map)
 
 	var btn_inv := Button.new()
-	btn_inv.text = "Inv [I]"
+	btn_inv.text = "Inv" if GameState.touch_enabled else "Inv [I]"
 	_style_strip_button(btn_inv, COL_AMBER)
 	btn_inv.pressed.connect(func() -> void:
 		_play_click()
-		get_tree().call_group("game_menus", "open_inventory")
 		inventory_requested.emit()
 	)
 	strip_hb.add_child(btn_inv)
 
 	var btn_jobs := Button.new()
-	btn_jobs.text = "Phone [Tab]"
+	btn_jobs.text = "Phone" if GameState.touch_enabled else "Phone [Tab]"
 	_style_strip_button(btn_jobs, COL_TEAL)
 	btn_jobs.pressed.connect(func() -> void:
 		_play_click()
-		get_tree().call_group("game_menus", "open_jobs")
 		jobs_requested.emit()
 	)
 	strip_hb.add_child(btn_jobs)
@@ -546,19 +543,15 @@ func _build_ui() -> void:
 	_style_strip_button(_swap_btn, COL_AMBER)
 	_swap_btn.pressed.connect(func() -> void:
 		_play_click()
-		var new_id := GameState.swap_protagonist()
-		var pname := String(CityData.PROTAGONISTS.get(new_id, {}).get("name", new_id.capitalize()))
-		GameState.notify("Protagonist Swapped", "Now playing as %s" % pname, "info")
 		swap_requested.emit()
 	)
 	strip_hb.add_child(_swap_btn)
 
 	var btn_pause := Button.new()
-	btn_pause.text = "Menu [Esc]"
+	btn_pause.text = "Menu" if GameState.touch_enabled else "Menu [Esc]"
 	_style_strip_button(btn_pause, COL_CORAL)
 	btn_pause.pressed.connect(func() -> void:
 		_play_click()
-		get_tree().call_group("game_menus", "open_pause")
 		pause_requested.emit()
 	)
 	strip_hb.add_child(btn_pause)
@@ -572,7 +565,6 @@ func _build_ui() -> void:
 	_minimap.offset_bottom = -18
 	_minimap.tapped.connect(func() -> void:
 		_play_click()
-		get_tree().call_group("full_map", "open")
 		map_requested.emit()
 	)
 	_root.add_child(_minimap)
@@ -689,14 +681,14 @@ func _build_ui() -> void:
 	# Vehicle Telemetry Panel
 	_telemetry_panel = PanelContainer.new()
 	_telemetry_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_telemetry_panel.custom_minimum_size = Vector2(360, 0)
-	_telemetry_panel.add_theme_stylebox_override("panel", _make_panel_style(COL_GLASS_STRONG, Color(COL_TEAL.r, COL_TEAL.g, COL_TEAL.b, 0.35), 14, 16, 9))
+	_telemetry_panel.custom_minimum_size = Vector2(268, 0)
+	_telemetry_panel.add_theme_stylebox_override("panel", _make_panel_style(COL_GLASS_STRONG, Color(COL_TEAL.r, COL_TEAL.g, COL_TEAL.b, 0.35), 14, 14, 8))
 	_telemetry_panel.visible = false
 	_telemetry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cb_vb.add_child(_telemetry_panel)
 
 	var tel_hb := HBoxContainer.new()
-	tel_hb.add_theme_constant_override("separation", 14)
+	tel_hb.add_theme_constant_override("separation", 12)
 	_telemetry_panel.add_child(tel_hb)
 
 	var spd_vb := VBoxContainer.new()
@@ -706,29 +698,29 @@ func _build_ui() -> void:
 	_speed_lbl = Label.new()
 	_speed_lbl.text = "0 KM/H"
 	_speed_lbl.add_theme_color_override("font_color", COL_IVORY)
-	_speed_lbl.add_theme_font_size_override("font_size", 20)
+	_speed_lbl.add_theme_font_size_override("font_size", 18)
 	spd_vb.add_child(_speed_lbl)
 
 	var gear_hb := HBoxContainer.new()
-	gear_hb.add_theme_constant_override("separation", 8)
+	gear_hb.add_theme_constant_override("separation", 6)
 	spd_vb.add_child(gear_hb)
 
 	_gear_lbl = Label.new()
 	_gear_lbl.text = "GEAR N"
 	_gear_lbl.add_theme_color_override("font_color", COL_AMBER)
-	_gear_lbl.add_theme_font_size_override("font_size", 11)
+	_gear_lbl.add_theme_font_size_override("font_size", 10)
 	gear_hb.add_child(_gear_lbl)
 
 	_veh_name_lbl = Label.new()
 	_veh_name_lbl.text = "Solara Sedan"
 	_veh_name_lbl.add_theme_color_override("font_color", COL_IVORY_MUTED)
-	_veh_name_lbl.add_theme_font_size_override("font_size", 11)
+	_veh_name_lbl.add_theme_font_size_override("font_size", 10)
 	gear_hb.add_child(_veh_name_lbl)
 
 	var bars_grid := GridContainer.new()
 	bars_grid.columns = 2
 	bars_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bars_grid.add_theme_constant_override("h_separation", 8)
+	bars_grid.add_theme_constant_override("h_separation", 6)
 	bars_grid.add_theme_constant_override("v_separation", 5)
 	tel_hb.add_child(bars_grid)
 
@@ -738,7 +730,7 @@ func _build_ui() -> void:
 	fl.add_theme_font_size_override("font_size", 10)
 	bars_grid.add_child(fl)
 	_fuel_bar = _make_bar(COL_AMBER, 6.0)
-	_fuel_bar.custom_minimum_size = Vector2(115, 6)
+	_fuel_bar.custom_minimum_size = Vector2(92, 6)
 	bars_grid.add_child(_fuel_bar)
 
 	var hl := Label.new()
@@ -747,15 +739,13 @@ func _build_ui() -> void:
 	hl.add_theme_font_size_override("font_size", 10)
 	bars_grid.add_child(hl)
 	_hull_bar = _make_bar(COL_TEAL, 6.0)
-	_hull_bar.custom_minimum_size = Vector2(115, 6)
+	_hull_bar.custom_minimum_size = Vector2(92, 6)
 	bars_grid.add_child(_hull_bar)
 
 
 func _on_interact_button_pressed() -> void:
 	_play_click()
 	interact_requested.emit()
-	if is_instance_valid(GameState.player_ref) and GameState.player_ref.has_method("trigger_interact"):
-		GameState.player_ref.call("trigger_interact")
 
 
 func _update_money() -> void:
@@ -825,7 +815,7 @@ func _on_district_changed(d: Dictionary) -> void:
 	if not _initialized_district_banner:
 		_initialized_district_banner = true
 		return
-	if GameState.in_menu or GameState.is_paused:
+	if GameState.in_menu or GameState.is_paused or GameState.in_interior:
 		return
 	_district_banner_title.text = String(d.get("name", "Solara Bay")).to_upper()
 	_district_banner_title.add_theme_color_override("font_color", d.get("color", COL_IVORY))
@@ -837,7 +827,8 @@ func _update_mission_job() -> void:
 	var minfo := GameState.active_mission_info
 	if minfo.is_empty():
 		_mission_title_lbl.text = "SOLARA BAY · FREE ROAM"
-		_mission_desc_lbl.text = "Visit shops, take side jobs [Tab], or start Story Mission %d/10." % mini(GameState.mission_index + 1, 10)
+		var phone_hint := "Phone" if GameState.touch_enabled else "Phone [Tab]"
+		_mission_desc_lbl.text = "Visit shops, take side jobs (%s), or start Story Mission %d/10." % [phone_hint, mini(GameState.mission_index + 1, 10)]
 	else:
 		var idx := int(minfo.get("index", GameState.mission_index)) + 1
 		var mtitle := String(minfo.get("title", minfo.get("name", "Story Mission")))
@@ -912,10 +903,15 @@ func _on_radio_changed(station_idx: int, station_name: String) -> void:
 
 func set_prompt(text: String, action_tag: String = "interact") -> void:
 	_current_prompt_tag = action_tag
-	if text.strip_edges().is_empty():
+	var cleaned := text.strip_edges()
+	if cleaned.is_empty():
 		_interact_btn.visible = false
 	else:
-		_interact_btn.text = text if text.begins_with("[") else "[E] %s" % text
+		if GameState.touch_enabled:
+			cleaned = cleaned.replace("[E] ", "").replace("[F] ", "")
+			_interact_btn.text = cleaned
+		else:
+			_interact_btn.text = cleaned if cleaned.begins_with("[") else "[E] %s" % cleaned
 		_interact_btn.visible = true
 
 
@@ -956,12 +952,12 @@ func show_toast(title: String, body: String = "", kind: String = "info") -> void
 		vb.add_child(bl)
 
 	_toast_vbox.add_child(card)
-	while _toast_vbox.get_child_count() > 3:
+	while _toast_vbox.get_child_count() > 2:
 		var oldest := _toast_vbox.get_child(0)
 		_toast_vbox.remove_child(oldest)
 		oldest.queue_free()
 
-	var timer := get_tree().create_timer(3.6)
+	var timer := get_tree().create_timer(3.2)
 	timer.timeout.connect(func() -> void:
 		if is_instance_valid(card):
 			card.queue_free()
@@ -971,6 +967,7 @@ func show_toast(title: String, body: String = "", kind: String = "info") -> void
 func show_dialogue(speaker: String, prompt: String, choices: Array) -> void:
 	if prompt.is_empty() and choices.is_empty():
 		_dialogue_panel.visible = false
+		get_tree().call_group("touch_controls", "set_modal_blocked", _modal_open or _map_open)
 		return
 
 	_dialogue_speaker_lbl.text = speaker.to_upper()
@@ -980,7 +977,7 @@ func show_dialogue(speaker: String, prompt: String, choices: Array) -> void:
 
 	for i in range(choices.size()):
 		var cbtn := Button.new()
-		cbtn.text = "[%d] %s" % [i + 1, String(choices[i])]
+		cbtn.text = "%s" % String(choices[i]) if GameState.touch_enabled else "[%d] %s" % [i + 1, String(choices[i])]
 		cbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_style_strip_button(cbtn, COL_AMBER)
 		var idx := i
@@ -988,12 +985,14 @@ func show_dialogue(speaker: String, prompt: String, choices: Array) -> void:
 		_dialogue_choices_vb.add_child(cbtn)
 
 	_dialogue_panel.visible = true
+	get_tree().call_group("touch_controls", "set_modal_blocked", true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _pick_dialogue_choice(idx: int) -> void:
 	_play_click()
 	_dialogue_panel.visible = false
+	get_tree().call_group("touch_controls", "set_modal_blocked", _modal_open or _map_open)
 	GameState.dialogue_choice_made.emit(idx)
 	if not GameState.in_menu and not GameState.is_paused and not GameState.touch_enabled and not OS.has_feature("mobile"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

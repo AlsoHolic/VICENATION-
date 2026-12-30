@@ -94,6 +94,7 @@ var current_vehicle: Node = null
 var active_vehicle_ref: Node = null
 var radio_station: int = 0
 var camera_mode: String = "third_person"
+var is_aiming: bool = false
 
 var time_of_day: float = 16.8
 var day_count: int = 1
