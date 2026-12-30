@@ -270,8 +270,8 @@ const SHOPS: Array[Dictionary] = [
 		"category": "petrol_station",
 		"name": "Solara Fuel & Mart",
 		"x": 182.0,
-		"z": -222.0,
-		"yaw": PI * 0.5,
+		"z": -236.0,
+		"yaw": 0.0,
 		"color": Color("#e0a458"),
 		"items": [
 			{"id": "refuel_full", "name": "Full Tank Refuel (93 Octane)", "price": 85, "fuel_amount": 150.0, "desc": "Refills your active or parked vehicle tank to 100%"},

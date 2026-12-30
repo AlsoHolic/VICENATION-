@@ -17,6 +17,7 @@ const CHUNK_SIZE: float = 160.0
 
 var _built: bool = false
 var _registered_with_streamer: bool = false
+var _use_external_sim_time: bool = false
 var _sim_time: float = 0.0
 
 var _buildings_root: Node3D
@@ -69,12 +70,15 @@ func build_world(streamer: Node = null) -> void:
 		_rng.seed = 20261229
 		_init_materials()
 		_setup_roots()
+		_generate_shop_buildings()
 		_generate_all_buildings()
+		_generate_recreation_park()
 		_generate_all_street_props()
 		_generate_traffic_signals()
 		_generate_highway_billboards()
 		_flush_prop_chunks()
 		_update_window_glow()
+		CityData.register_building_footprints(_building_records)
 	if chunk_streamer != null and not _registered_with_streamer:
 		register_with_streamer(chunk_streamer)
 
@@ -101,6 +105,7 @@ func register_with_streamer(streamer: Node) -> void:
 
 
 func set_sim_time(t: float) -> void:
+	_use_external_sim_time = true
 	_sim_time = maxf(0.0, t)
 	_update_traffic_signals()
 
@@ -117,11 +122,11 @@ func get_prop_counts() -> Dictionary:
 	return _prop_counts.duplicate()
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not _built:
 		return
-	if not GameState.in_menu and not GameState.is_paused:
-		_sim_time += delta
+	if not _use_external_sim_time and GameState != null:
+		_sim_time = GameState.sim_time
 	_update_traffic_signals()
 	_update_window_glow()
 
@@ -142,38 +147,51 @@ func _setup_roots() -> void:
 
 func _init_materials() -> void:
 	_mats["concrete"] = ProcAssets.get_material("concrete")
+	_mats["plaza_stone"] = ProcAssets.get_material("plaza_stone")
 	_mats["stucco_coral"] = ProcAssets.get_material("stucco_coral")
+	_mats["stucco_warm"] = ProcAssets.get_material("stucco_warm")
 	_mats["pastel_mint"] = ProcAssets.get_material("pastel_mint")
 	_mats["pastel_cream"] = ProcAssets.get_material("pastel_cream")
+	_mats["brick_red"] = ProcAssets.get_material("brick_red")
+	_mats["marble"] = ProcAssets.get_material("marble")
+	_mats["roof_tar"] = ProcAssets.get_material("roof_tar")
 	_mats["corrugated"] = ProcAssets.get_material("corrugated_metal")
 	_mats["dark_metal"] = ProcAssets.get_material("dark_metal")
+	_mats["metal_yellow"] = ProcAssets.get_material("metal_yellow")
+	_mats["metal_white"] = ProcAssets.get_material("metal_white")
 	_mats["chrome"] = ProcAssets.get_material("chrome")
 	_mats["wood"] = ProcAssets.get_material("wood_boardwalk")
 	_mats["glass"] = ProcAssets.get_material("glass_tower")
+	_mats["glass_storefront"] = ProcAssets.get_material("glass_storefront")
 	_mats["sidewalk"] = ProcAssets.get_material("sidewalk")
+	_mats["grass"] = ProcAssets.get_material("grass")
+	_mats["road_line_white"] = ProcAssets.get_material("road_line_white")
+	_mats["road_line_yellow"] = ProcAssets.get_material("road_line_yellow")
 
-	_mats["stucco_ochre"] = _tinted_pbr("pastel_cream", Color("#ecd4a6"), 0.85, 0.0)
-	_mats["stucco_lavender"] = _tinted_pbr("pastel_cream", Color("#d7cee0"), 0.85, 0.0)
-	_mats["stucco_sky"] = _tinted_pbr("pastel_mint", Color("#b2d3e2"), 0.84, 0.0)
-	_mats["tower_limestone"] = _tinted_pbr("concrete", Color("#dfd8ca"), 0.76, 0.04)
-	_mats["tower_slate"] = _tinted_pbr("concrete", Color("#4e5b68"), 0.56, 0.24)
+	_mats["stucco_ochre"] = _tinted_pbr("pastel_cream", Color("#dcc292"), 0.85, 0.0)
+	_mats["stucco_lavender"] = _tinted_pbr("pastel_cream", Color("#c7bdd0"), 0.85, 0.0)
+	_mats["stucco_sky"] = _tinted_pbr("pastel_mint", Color("#a2c4d4"), 0.84, 0.0)
+	_mats["tower_limestone"] = _tinted_pbr("concrete", Color("#cbc3b5"), 0.78, 0.04)
+	_mats["tower_slate"] = _tinted_pbr("concrete", Color("#4a5764"), 0.56, 0.24)
 	_mats["tower_bronze"] = _tinted_pbr("dark_metal", Color("#6c5b4b"), 0.42, 0.65)
-	_mats["terracotta"] = _tinted_pbr("stucco_coral", Color("#b65b41"), 0.82, 0.02)
+	_mats["terracotta"] = _tinted_pbr("stucco_coral", Color("#aa543c"), 0.82, 0.02)
 	_mats["slate_roof"] = _tinted_pbr("concrete", Color("#43505c"), 0.72, 0.14)
-	_mats["crane_amber"] = _tinted_pbr("corrugated_metal", Color("#dca038"), 0.48, 0.45)
-	_mats["beacon_white"] = _make_simple_mat(Color("#f4efe6"), 0.62, 0.05)
-	_mats["beacon_coral"] = _make_simple_mat(Color("#c94b3b"), 0.65, 0.05)
-	_mats["hydrant_red"] = _make_simple_mat(Color("#c8322b"), 0.38, 0.25)
+	_mats["crane_amber"] = _tinted_pbr("corrugated_metal", Color("#d2962e"), 0.48, 0.45)
+	_mats["beacon_white"] = _make_simple_mat(Color("#e8e2d8"), 0.62, 0.05)
+	_mats["beacon_coral"] = _make_simple_mat(Color("#be4536"), 0.65, 0.05)
+	_mats["hydrant_red"] = _make_simple_mat(Color("#c03028"), 0.38, 0.25)
 	_mats["bin_green"] = _make_simple_mat(Color("#274d3b"), 0.62, 0.18)
 	_mats["iron_black"] = _make_simple_mat(Color("#1d2126"), 0.52, 0.65)
-	_mats["awning_teal"] = _make_simple_mat(Color("#368e91"), 0.72, 0.04)
-	_mats["awning_coral"] = _make_simple_mat(Color("#d96b52"), 0.72, 0.04)
-	_mats["awning_amber"] = _make_simple_mat(Color("#e0a458"), 0.72, 0.04)
+	_mats["awning_teal"] = _make_simple_mat(Color("#328488"), 0.72, 0.04)
+	_mats["awning_coral"] = _make_simple_mat(Color("#cb6048"), 0.72, 0.04)
+	_mats["awning_amber"] = _make_simple_mat(Color("#d4964c"), 0.72, 0.04)
+	_mats["court_blue"] = _make_simple_mat(Color("#2d5f84"), 0.76, 0.0)
+	_mats["court_orange"] = _make_simple_mat(Color("#b65f34"), 0.78, 0.0)
 
-	_mats["cont_coral"] = _tinted_pbr("corrugated_metal", Color("#b84b39"), 0.55, 0.55)
+	_mats["cont_coral"] = _tinted_pbr("corrugated_metal", Color("#b04736"), 0.55, 0.55)
 	_mats["cont_slate"] = _tinted_pbr("corrugated_metal", Color("#2a4a62"), 0.55, 0.55)
-	_mats["cont_amber"] = _tinted_pbr("corrugated_metal", Color("#c98a32"), 0.55, 0.55)
-	_mats["cont_teal"] = _tinted_pbr("corrugated_metal", Color("#2f7476"), 0.55, 0.55)
+	_mats["cont_amber"] = _tinted_pbr("corrugated_metal", Color("#be812c"), 0.55, 0.55)
+	_mats["cont_teal"] = _tinted_pbr("corrugated_metal", Color("#2b6c6e"), 0.55, 0.55)
 
 	_mat_win_dark = ProcAssets.get_material("window_dark")
 	_mat_win_lobby = ProcAssets.get_material("window_lit")
@@ -364,6 +382,259 @@ func _sample_footprint_heights(cx: float, cz: float, w: float, d: float, yaw: fl
 
 
 # ---------------------------------------------------------------------------
+# Exterior Shop Buildings (All 9 CityData.SHOPS) & Recreation Park
+# ---------------------------------------------------------------------------
+
+func _generate_shop_buildings() -> void:
+	for s in CityData.SHOPS:
+		var sid := String(s["id"])
+		var sx := float(s["x"])
+		var sz := float(s["z"])
+		var yaw := float(s["yaw"])
+		var accent: Color = s.get("color", Color("#e0a458"))
+		var label := String(s["name"]).to_upper()
+		var fwd := Vector2(sin(yaw), cos(yaw))
+		var base_y := CityData.get_ground_height(sx, sz)
+
+		if sid == "petrol_station":
+			_build_petrol_station_exterior(sx, sz, yaw, base_y, accent, label)
+			continue
+
+		var layout := CityData.get_shop_layout(sid)
+		var bsize: Vector3 = layout.get("building_size", Vector3(14.0, 5.4, 12.0))
+		var bw := bsize.x
+		var bd := bsize.z
+		var bh := bsize.y + (3.4 if sid == "safehouse" else 0.4)
+		var cx := sx - fwd.x * (bd * 0.5 + 0.35)
+		var cz := sz - fwd.y * (bd * 0.5 + 0.35)
+
+		_reserve_footprint(cx, cz, bw + 1.0, bd + 1.0, yaw)
+		var pack := _create_surface_pack()
+		var st_wall: SurfaceTool = pack["wall"]
+		var st_trim: SurfaceTool = pack["trim"]
+		var st_lobby: SurfaceTool = pack["win_lobby"]
+		var st_win_dark: SurfaceTool = pack["win_dark"]
+		var st_roof: SurfaceTool = pack["roof"]
+		var st_metal: SurfaceTool = pack["metal"]
+		var st_accent: SurfaceTool = pack["accent"]
+
+		# Solid plinth + building body + roof parapet
+		_add_box(st_trim, Vector3(0.0, -0.35, 0.0), Vector3(bw + 0.8, 0.9, bd + 0.8))
+		_add_box(st_wall, Vector3(0.0, bh * 0.5, 0.0), Vector3(bw, bh, bd))
+		_add_parapet(st_trim, Vector3(0.0, bh, 0.0), bw, bd, 0.85, 0.45)
+		_add_box(st_roof, Vector3(0.0, bh + 0.08, 0.0), Vector3(bw - 0.6, 0.16, bd - 0.6))
+		_add_rooftop_hvac_and_tank(st_metal, st_trim, Vector3(0.0, bh + 0.16, 0.0), bw * 0.72, bd * 0.72, sid in ["safehouse", "market"])
+
+		# Real glazed entrance door, canopy, storefront windows, sconces & drain pipe
+		ArchKit.add_entrance_door(st_trim, st_metal, st_lobby, Vector3(0.0, 0.0, bd * 0.5), 2.8, 2.9, 1.0)
+		ArchKit.add_drain_pipe(st_metal, Vector3(bw * 0.5 + 0.06, 0.0, bd * 0.5 - 0.25), bh)
+		ArchKit.add_wall_sconce(st_metal, st_lobby, Vector3(-2.1, 2.2, bd * 0.5), 1.0)
+		ArchKit.add_wall_sconce(st_metal, st_lobby, Vector3(2.1, 2.2, bd * 0.5), 1.0)
+
+		if sid == "dealer":
+			ArchKit.add_storefront_bay_z(st_trim, st_metal, st_win_dark, Vector3(-bw * 0.29, 2.4, bd * 0.5), bw * 0.34, 4.0, 1.0)
+			ArchKit.add_storefront_bay_z(st_trim, st_metal, st_win_dark, Vector3(bw * 0.29, 2.4, bd * 0.5), bw * 0.34, 4.0, 1.0)
+		elif sid == "garage":
+			for gx in [-bw * 0.28, bw * 0.28]:
+				_add_box(st_trim, Vector3(gx, 2.2, bd * 0.5 + 0.12), Vector3(4.2, 3.8, 0.22))
+				_add_box(st_metal, Vector3(gx, 2.1, bd * 0.5 + 0.20), Vector3(3.7, 3.4, 0.14))
+				_add_box(st_accent, Vector3(gx - 2.3, 0.55, bd * 0.5 + 0.9), Vector3(0.22, 1.1, 0.22))
+				_add_box(st_accent, Vector3(gx + 2.3, 0.55, bd * 0.5 + 0.9), Vector3(0.22, 1.1, 0.22))
+		else:
+			if bw > 11.0:
+				ArchKit.add_storefront_bay_z(st_trim, st_metal, st_lobby, Vector3(-bw * 0.28, 1.9, bd * 0.5), bw * 0.28, 2.8, 1.0)
+				ArchKit.add_storefront_bay_z(st_trim, st_metal, st_lobby, Vector3(bw * 0.28, 1.9, bd * 0.5), bw * 0.28, 2.8, 1.0)
+			_add_sloped_awning(st_accent, st_metal, Vector3(0.0, 3.65, bd * 0.5 + 0.9), bw * 0.78, 1.9)
+
+		if sid == "safehouse":
+			_add_recessed_window_band(st_trim, st_lobby, st_win_dark, Vector3(0.0, 6.2, 0.0), bw, bd, 2.0, 3.6, false, 3)
+			_add_balcony_row(st_trim, st_metal, Vector3(0.0, 4.9, bd * 0.5), bw * 0.72, 1.55)
+		else:
+			_add_recessed_window_band(st_trim, st_lobby, st_win_dark, Vector3(0.0, 2.2, 0.0), bw, bd, 1.9, 4.2, true, 1)
+
+		var wall_k := "pastel_cream"
+		var roof_k := "roof_tar"
+		var acc_k := "awning_coral"
+		match sid:
+			"clothing":
+				wall_k = "marble"; acc_k = "awning_amber"
+			"guns":
+				wall_k = "brick_red"; acc_k = "awning_coral"
+			"food":
+				wall_k = "stucco_warm"; acc_k = "awning_coral"
+			"barber":
+				wall_k = "pastel_mint"; acc_k = "awning_teal"
+			"dealer":
+				wall_k = "tower_slate"; acc_k = "metal_yellow"
+			"garage":
+				wall_k = "corrugated"; acc_k = "metal_yellow"
+			"market":
+				wall_k = "pastel_cream"; acc_k = "awning_teal"
+			"safehouse":
+				wall_k = "stucco_warm"; acc_k = "awning_amber"
+
+		var mat_map := {
+			"wall": _mats[wall_k],
+			"trim": _mats["concrete"],
+			"win_lit": _mat_win_evening,
+			"win_dark": _mats["glass_storefront"] if sid == "dealer" else _mat_win_dark,
+			"win_lobby": _mat_win_lobby,
+			"roof": _mats[roof_k],
+			"metal": _mats["dark_metal"],
+			"accent": _mats[acc_k],
+		}
+		var b_node := _commit_building_mesh("Shop_%s" % sid, Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(bw, bh, bd), 440.0)
+		_add_neon_sign(b_node, label, accent, Vector3(0.0, 4.25 if sid != "safehouse" else 4.35, bd * 0.5 + 0.34), 0.0, minf(bw * 0.62, 7.6), 1.25, 340.0)
+		_building_records.append({"name": String(s["name"]), "district": "shop", "pos": Vector3(cx, base_y, cz), "size": Vector3(bw, bh, bd), "yaw": yaw})
+
+
+func _build_petrol_station_exterior(sx: float, sz: float, yaw: float, base_y: float, accent: Color, label: String) -> void:
+	# Convenience mart sits behind pumps at -Z; drive-under steel canopy spans over 4 fuel dispensers at +Z
+	var fwd := Vector2(sin(yaw), cos(yaw))
+	var cx := sx - fwd.x * 6.0
+	var cz := sz - fwd.y * 6.0
+	_reserve_footprint(cx, cz, 22.0, 20.0, yaw)
+
+	var pack := _create_surface_pack()
+	var st_wall: SurfaceTool = pack["wall"]
+	var st_trim: SurfaceTool = pack["trim"]
+	var st_lobby: SurfaceTool = pack["win_lobby"]
+	var st_metal: SurfaceTool = pack["metal"]
+	var st_accent: SurfaceTool = pack["accent"]
+	var st_roof: SurfaceTool = pack["roof"]
+
+	var colliders: Array[Dictionary] = []
+	# Convenience store rear building
+	_add_box(st_wall, Vector3(0.0, 2.3, -4.5), Vector3(14.0, 4.6, 8.2))
+	_add_box(st_trim, Vector3(0.0, 4.75, -4.5), Vector3(14.6, 0.38, 8.8))
+	ArchKit.add_entrance_door(st_trim, st_metal, st_lobby, Vector3(0.0, 0.0, -0.4), 2.4, 2.6, 1.0)
+	ArchKit.add_storefront_bay_z(st_trim, st_metal, st_lobby, Vector3(-4.2, 1.8, -0.4), 4.2, 2.6, 1.0)
+	ArchKit.add_storefront_bay_z(st_trim, st_metal, st_lobby, Vector3(4.2, 1.8, -0.4), 4.2, 2.6, 1.0)
+	colliders.append({"pos": Vector3(0.0, 2.3, -4.5), "size": Vector3(14.0, 4.6, 8.2)})
+
+	# Drive-under canopy apron (clear 4.4m headroom!)
+	_add_box(st_roof, Vector3(0.0, 4.9, 5.2), Vector3(19.0, 0.65, 9.6))
+	_add_box(st_accent, Vector3(0.0, 5.28, 5.2), Vector3(19.3, 0.24, 9.9))
+	for cx_col in [-6.8, 0.0, 6.8]:
+		for cz_col in [2.6, 7.6]:
+			_add_cyl(st_trim, Vector3(cx_col, 2.4, cz_col), 0.28, 0.30, 4.8, 8)
+			colliders.append({"pos": Vector3(cx_col, 2.4, cz_col), "size": Vector3(0.65, 4.8, 0.65)})
+
+	# 4 Fuel dispenser islands with hoses/nozzles & payment terminals
+	for ix in [-3.4, 3.4]:
+		_add_box(st_trim, Vector3(ix, 0.14, 5.1), Vector3(1.5, 0.28, 4.8))
+		colliders.append({"pos": Vector3(ix, 0.55, 5.1), "size": Vector3(1.3, 1.1, 4.4)})
+		for iz in [3.8, 6.4]:
+			_add_box(st_wall, Vector3(ix, 1.12, iz), Vector3(0.85, 1.72, 0.56))
+			_add_box(st_accent, Vector3(ix, 1.65, iz), Vector3(0.88, 0.34, 0.60))
+			_add_box(st_metal, Vector3(ix + 0.48, 1.0, iz), Vector3(0.10, 0.88, 0.10))
+
+	# Forecourt apron slab
+	_add_box(st_trim, Vector3(0.0, 0.02, 5.2), Vector3(20.0, 0.06, 11.4))
+
+	var mat_map := {
+		"wall": _mats["metal_white"],
+		"trim": _mats["concrete"],
+		"win_lobby": _mat_win_lobby,
+		"metal": _mats["dark_metal"],
+		"accent": _mats["metal_yellow"],
+		"roof": _mats["tower_slate"],
+	}
+	var b_node := _commit_building_mesh("Shop_petrol_station", Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(20.0, 5.6, 18.0), 480.0, false, colliders)
+	_add_neon_sign(b_node, label, accent, Vector3(0.0, 5.0, 10.08), 0.0, 9.6, 1.15, 360.0)
+	_add_neon_sign(b_node, "FUEL 93  $85", Color("#4ba3a6"), Vector3(9.4, 3.8, 9.4), 0.0, 2.8, 2.2, 300.0)
+	_building_records.append({"name": "Solara Fuel & Mart", "district": "shop", "pos": Vector3(cx, base_y, cz), "size": Vector3(20.0, 5.6, 18.0), "yaw": yaw})
+
+
+func _generate_recreation_park() -> void:
+	# Palms Recreation Park inside CityData.PARKS ("palms_rec" -> Rect2(-294, -294, 148, 148))
+	var park := Node3D.new()
+	park.name = "PalmsRecreationPark"
+	_props_root.add_child(park)
+
+	var body := StaticBody3D.new()
+	body.name = "ParkColliders"
+	park.add_child(body)
+
+	var center := Vector3(-220.0, 0.0, -220.0)
+	var base_y := maxf(CityData.get_ground_height(center.x, center.z), 0.04)
+	var pack := _create_surface_pack()
+	var st_wall: SurfaceTool = pack["wall"] # court blue
+	var st_trim: SurfaceTool = pack["trim"] # plaza stone paths & concrete
+	var st_accent: SurfaceTool = pack["accent"] # basketball paint & playground
+	var st_metal: SurfaceTool = pack["metal"] # goal posts & poles
+	var st_roof: SurfaceTool = pack["roof"] # turf green field
+	var st_win: SurfaceTool = pack["win_lobby"] # white paint lines
+
+	# Paved walking cross-paths
+	_add_box(st_trim, Vector3(center.x, base_y + 0.02, center.z), Vector3(110.0, 0.05, 5.0))
+	_add_box(st_trim, Vector3(center.x, base_y + 0.02, center.z), Vector3(5.0, 0.05, 110.0))
+
+	# Basketball Court (SW quadrant of park)
+	var bc := Vector3(center.x - 24.0, base_y + 0.05, center.z + 24.0)
+	_add_box(st_wall, bc, Vector3(28.0, 0.06, 16.0))
+	_add_box(st_win, bc + Vector3(0.0, 0.04, 0.0), Vector3(0.18, 0.02, 15.6))
+	_add_box(st_accent, bc + Vector3(-11.2, 0.04, 0.0), Vector3(5.2, 0.02, 5.0))
+	_add_box(st_accent, bc + Vector3(11.2, 0.04, 0.0), Vector3(5.2, 0.02, 5.0))
+	for sx_v in [-1.0, 1.0]:
+		var sx: float = float(sx_v)
+		var px: float = bc.x + sx * 13.5
+		_add_cyl(st_metal, Vector3(px, base_y + 1.9, bc.z), 0.11, 0.13, 3.8, 8)
+		_add_box(st_win, Vector3(px - sx * 0.65, base_y + 3.25, bc.z), Vector3(0.14, 1.25, 1.9))
+		_add_box(st_accent, Vector3(px - sx * 1.0, base_y + 2.9, bc.z), Vector3(0.55, 0.08, 0.55))
+		var cs_p := CollisionShape3D.new()
+		var bs_p := BoxShape3D.new()
+		bs_p.size = Vector3(0.5, 3.8, 0.5)
+		cs_p.shape = bs_p
+		cs_p.position = Vector3(px, base_y + 1.9, bc.z)
+		body.add_child(cs_p)
+
+	# Mini Football / Soccer Turf Field (SE quadrant)
+	var fc := Vector3(center.x + 28.0, base_y + 0.04, center.z + 24.0)
+	_add_box(st_roof, fc, Vector3(36.0, 0.05, 22.0))
+	_add_box(st_win, fc + Vector3(0.0, 0.04, 0.0), Vector3(0.2, 0.02, 21.4))
+	_add_box(st_win, fc + Vector3(0.0, 0.04, 10.7), Vector3(35.6, 0.02, 0.2))
+	_add_box(st_win, fc + Vector3(0.0, 0.04, -10.7), Vector3(35.6, 0.02, 0.2))
+	for sx_v in [-1.0, 1.0]:
+		var sx: float = float(sx_v)
+		var gx: float = fc.x + sx * 17.5
+		for sz in [-3.4, 3.4]:
+			_add_cyl(st_win, Vector3(gx, base_y + 1.3, fc.z + sz), 0.08, 0.08, 2.6, 6)
+		_add_box(st_win, Vector3(gx, base_y + 2.6, fc.z), Vector3(0.16, 0.16, 7.0))
+
+	# Playground frame (NW quadrant)
+	var pg := Vector3(center.x - 24.0, base_y + 0.05, center.z - 24.0)
+	_add_box(st_trim, pg, Vector3(16.0, 0.08, 12.0))
+	_add_box(st_accent, pg + Vector3(-2.5, 1.2, 0.0), Vector3(2.4, 2.4, 2.4))
+	_add_box(st_metal, pg + Vector3(3.0, 1.4, 0.0), Vector3(4.8, 0.14, 0.14))
+	for lx in [0.8, 5.2]:
+		_add_cyl(st_metal, pg + Vector3(lx, 1.4, -0.8), 0.08, 0.08, 2.8, 6)
+		_add_cyl(st_metal, pg + Vector3(lx, 1.4, 0.8), 0.08, 0.08, 2.8, 6)
+
+	var mat_map := {
+		"wall": _mats["court_blue"],
+		"trim": _mats["plaza_stone"],
+		"accent": _mats["court_orange"],
+		"metal": _mats["dark_metal"],
+		"roof": _mats["grass"],
+		"win_lobby": _mats["road_line_white"],
+	}
+	var mesh := ArrayMesh.new()
+	for key in pack.keys():
+		var st: SurfaceTool = pack[key]
+		var arr := st.commit_to_arrays()
+		if arr.is_empty() or arr[Mesh.ARRAY_VERTEX] == null or (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+			continue
+		var sidx := mesh.get_surface_count()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(sidx, mat_map.get(key, _mats["concrete"]))
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.visibility_range_end = 420.0
+	park.add_child(mi)
+
+
+# ---------------------------------------------------------------------------
 # Building Generation Across All Districts (80+ Buildings)
 # ---------------------------------------------------------------------------
 
@@ -394,7 +665,6 @@ func _generate_all_buildings() -> void:
 		# Central block [-120..80, -120..80] (avoiding spawn (24,24) and clothing (56,-30))
 		{"x": -82.0, "z": -82.0, "w": 30.0, "d": 28.0, "h": 68.0, "yaw": 0.0, "heli": true},
 		{"x": -28.0, "z": -82.0, "w": 26.0, "d": 26.0, "h": 54.0, "yaw": PI},
-		{"x": 36.0, "z": -82.0, "w": 28.0, "d": 26.0, "h": 76.0, "yaw": 0.0, "heli": true},
 		{"x": -82.0, "z": -24.0, "w": 28.0, "d": 32.0, "h": 60.0, "yaw": -PI * 0.5},
 		{"x": -30.0, "z": -26.0, "w": 24.0, "d": 24.0, "h": 42.0, "yaw": 0.0},
 		{"x": -82.0, "z": 38.0, "w": 30.0, "d": 28.0, "h": 52.0, "yaw": -PI * 0.5},
@@ -473,9 +743,8 @@ func _generate_all_buildings() -> void:
 		var yaw := 0.0 if v.y > 200.0 else (PI if v.y < 140.0 else (PI * 0.5 if int(v.x) > -200 else -PI * 0.5))
 		_try_spawn_old_town(v.x, v.y, v.z, v.w, float(floors) * 4.4 + 2.2, yaw, old_town_names[i % old_town_names.size()], i)
 
-	# 3. Palms Suburbs (pitched-roof villas with porches & pools)
+	# 3. Palms Suburbs (pitched-roof villas with porches & pools; [-300..-140, -300..-140] reserved for Palms Recreation Park)
 	var sub_blocks: Array[Rect2] = [
-		Rect2(-300.0, -300.0, 160.0, 160.0),
 		Rect2(-300.0, -500.0, 160.0, 160.0),
 		Rect2(-500.0, -300.0, 160.0, 160.0),
 		Rect2(-500.0, -500.0, 160.0, 160.0),
@@ -743,8 +1012,10 @@ func _try_spawn_downtown_tower(
 	_add_box(st_wall, Vector3(0.0, podium_h * 0.5, 0.0), Vector3(w, podium_h, d))
 	_add_box(st_trim, Vector3(0.0, podium_h + 0.28, 0.0), Vector3(w + 0.75, 0.56, d + 0.75))
 
-	# Ground-floor recessed lobby storefront windows on all 4 sides
+	# Ground-floor recessed lobby storefront windows on all 4 sides + entrance door + corner drain pipes
 	_add_recessed_window_band(st_trim, st_lobby, st_win_dark, Vector3(0.0, 2.5, 0.0), w, d, 3.2, 4.0, true, 0)
+	ArchKit.add_entrance_door(st_trim, st_metal, st_lobby, Vector3(0.0, 0.0, d * 0.5), 3.0, 3.2, 1.0)
+	ArchKit.add_drain_pipe(st_metal, Vector3(w * 0.5 + 0.08, 0.0, d * 0.5 - 0.35), podium_h)
 
 	# Tier 1: Main shaft (from podium_h to 64% height)
 	var t1_bot := podium_h + 0.55
@@ -821,7 +1092,7 @@ func _try_spawn_downtown_tower(
 	if h >= 55.0:
 		_add_neon_sign(b_node, label, ncol, Vector3(0.0, t2_top - 1.6, t2_d * 0.5 + 0.25), 0.0, minf(t2_w * 0.58, 9.2), 1.9, 560.0)
 
-	_building_records.append({"name": label, "district": "downtown", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": label, "district": "downtown", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_old_town(cx: float, cz: float, w: float, d: float, h: float, yaw: float, label: String, idx: int) -> void:
@@ -890,7 +1161,7 @@ func _try_spawn_old_town(cx: float, cz: float, w: float, d: float, h: float, yaw
 	)
 	var sign_cols := [Color("#d96b52"), Color("#4ba3a6"), Color("#e0a458")]
 	_add_neon_sign(b_node, label, sign_cols[idx % sign_cols.size()], Vector3(0.0, 4.45, d * 0.5 + 0.35), 0.0, minf(w * 0.56, 6.4), 1.35, 290.0)
-	_building_records.append({"name": label, "district": "old_town", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": label, "district": "old_town", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_suburban_villa(
@@ -962,6 +1233,15 @@ func _try_spawn_suburban_villa(
 		"pool": _mat_pool,
 	}
 
+	var v_colliders: Array[Dictionary] = [
+		{"pos": Vector3(0.0, floor_base * 0.5 - 0.25, d * 0.5 + porch_d * 0.5), "size": Vector3(porch_w, floor_base + 0.4, porch_d)},
+	]
+	if has_pool:
+		var pool_w := w * 0.62
+		var pool_d := 4.4
+		var pz := -d * 0.5 - 3.2
+		v_colliders.append({"pos": Vector3(0.0, floor_base - 0.35, pz), "size": Vector3(pool_w + 1.2, floor_base + 0.6, pool_d + 1.2)})
+
 	_commit_building_mesh(
 		"Villa_%d" % idx,
 		Vector3(cx, min_h, cz),
@@ -969,9 +1249,11 @@ func _try_spawn_suburban_villa(
 		pack,
 		mat_map,
 		Vector3(w, floor_base + body_h + 2.4, d),
-		360.0
+		360.0,
+		true,
+		v_colliders
 	)
-	_building_records.append({"name": "Villa %d" % idx, "district": "suburbs", "pos": Vector3(cx, min_h, cz), "size": Vector3(w, body_h, d)})
+	_building_records.append({"name": "Villa %d" % idx, "district": "suburbs", "pos": Vector3(cx, min_h, cz), "size": Vector3(w, body_h, d), "yaw": yaw})
 
 
 func _try_spawn_coastal_midrise(cx: float, cz: float, w: float, d: float, h: float, yaw: float, label: String, idx: int) -> void:
@@ -1020,7 +1302,7 @@ func _try_spawn_coastal_midrise(cx: float, cz: float, w: float, d: float, h: flo
 	}
 	var b_node := _commit_building_mesh("Coastal_%d_%s" % [idx, label.replace(" ", "_")], Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(w, h, d), 460.0)
 	_add_neon_sign(b_node, label, Color("#e0a458") if idx % 2 == 0 else Color("#4ba3a6"), Vector3(0.0, 4.7, d * 0.5 + 0.3), 0.0, minf(w * 0.55, 7.5), 1.45, 320.0)
-	_building_records.append({"name": label, "district": "highway", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": label, "district": "highway", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_port_warehouse(cx: float, cz: float, w: float, d: float, h: float, yaw: float, label: String, idx: int) -> void:
@@ -1062,7 +1344,7 @@ func _try_spawn_port_warehouse(cx: float, cz: float, w: float, d: float, h: floa
 	}
 	var b_node := _commit_building_mesh("Warehouse_%d_%s" % [idx, label.replace(" ", "_")], Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(w, h + 1.5, d), 440.0)
 	_add_neon_sign(b_node, label, Color("#e0a458"), Vector3(0.0, h - 0.6, d * 0.5 + 0.3), 0.0, minf(w * 0.45, 7.2), 1.4, 300.0)
-	_building_records.append({"name": label, "district": "port", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": label, "district": "port", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_gantry_crane(cx: float, cz: float, span_w: float, depth: float, height: float, idx: int) -> void:
@@ -1149,7 +1431,7 @@ func _try_spawn_boardwalk_pavilion(cx: float, cz: float, w: float, d: float, yaw
 	}
 	var b_node := _commit_building_mesh("Pavilion_%d_%s" % [idx, label.replace(" ", "_")], Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(w, 6.2, d), 380.0)
 	_add_neon_sign(b_node, label, Color("#e0a458"), Vector3(0.0, 4.25, d * 0.52), 0.0, minf(w * 0.55, 6.0), 1.25, 280.0)
-	_building_records.append({"name": label, "district": "boardwalk", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, 6.2, d)})
+	_building_records.append({"name": label, "district": "boardwalk", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, 6.2, d), "yaw": yaw})
 
 
 func _try_spawn_beach_resort(cx: float, cz: float, w: float, d: float, h: float, yaw: float, label: String, idx: int) -> void:
@@ -1196,7 +1478,7 @@ func _try_spawn_beach_resort(cx: float, cz: float, w: float, d: float, h: float,
 	}
 	var b_node := _commit_building_mesh("Resort_%d_%s" % [idx, label.replace(" ", "_")], Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(w, h, d), 480.0)
 	_add_neon_sign(b_node, label, Color("#4ba3a6"), Vector3(0.0, 4.5, d * 0.5 + 0.3), 0.0, minf(w * 0.55, 6.8), 1.35, 320.0)
-	_building_records.append({"name": label, "district": "beach", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": label, "district": "beach", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_marina_yacht_club(cx: float, cz: float, w: float, d: float, yaw: float) -> void:
@@ -1238,7 +1520,7 @@ func _try_spawn_marina_yacht_club(cx: float, cz: float, w: float, d: float, yaw:
 	}
 	var b_node := _commit_building_mesh("Marina_YachtClub", Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(w, h + 6.0, d), 520.0)
 	_add_neon_sign(b_node, "YACHT CLUB", Color("#4ba3a6"), Vector3(0.0, 5.7, d * 0.5 + 0.3), 0.0, 7.8, 1.55, 360.0)
-	_building_records.append({"name": "Yacht Club", "district": "marina", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": "Yacht Club", "district": "marina", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_marina_boathouse(cx: float, cz: float, w: float, d: float, yaw: float) -> void:
@@ -1272,7 +1554,7 @@ func _try_spawn_marina_boathouse(cx: float, cz: float, w: float, d: float, yaw: 
 	}
 	var b_node := _commit_building_mesh("Marina_Boathouse", Vector3(cx, base_y, cz), yaw, pack, mat_map, Vector3(w, h + 2.0, d), 440.0)
 	_add_neon_sign(b_node, "BOATHOUSE", Color("#e0a458"), Vector3(0.0, 5.8, d * 0.5 + 0.3), 0.0, 6.4, 1.25, 300.0)
-	_building_records.append({"name": "Boathouse", "district": "marina", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d)})
+	_building_records.append({"name": "Boathouse", "district": "marina", "pos": Vector3(cx, base_y, cz), "size": Vector3(w, h, d), "yaw": yaw})
 
 
 func _try_spawn_lighthouse(cx: float, cz: float) -> void:
@@ -1629,58 +1911,57 @@ func _generate_all_street_props() -> void:
 		for rz in CityData.ROAD_ZS:
 			if rz >= 480.0 and (rx < -320.0 or rx > 100.0):
 				continue
-			# Place sidewalk furniture offset cleanly on sidewalks (9.6m from road centerline)
+			# Skip elevated highway bents zone along x=280
+			if is_equal_approx(rx, 280.0) and rz >= -445.0 and rz <= -35.0:
+				continue
+			# Place sidewalk furniture cleanly on top of raised 0.115m sidewalks
 			var bench_p := Vector3(rx + 9.8, 0.0, rz + 32.0)
 			if rz + 32.0 < 470.0 and _is_prop_clear(bench_p.x, bench_p.z):
-				bench_p.y = CityData.get_ground_height(bench_p.x, bench_p.z)
+				bench_p.y = maxf(CityData.get_ground_height(bench_p.x, bench_p.z), 0.115)
 				var b_xf := Transform3D(Basis(Vector3.UP, -PI * 0.5), bench_p)
 				_get_prop_bucket(bench_p)["benches"].append(b_xf)
 				_prop_counts["benches"] += 1
 
 			var bench_p2 := Vector3(rx - 9.8, 0.0, rz - 44.0)
 			if rz - 44.0 > -510.0 and _is_prop_clear(bench_p2.x, bench_p2.z):
-				bench_p2.y = CityData.get_ground_height(bench_p2.x, bench_p2.z)
+				bench_p2.y = maxf(CityData.get_ground_height(bench_p2.x, bench_p2.z), 0.115)
 				var b_xf2 := Transform3D(Basis(Vector3.UP, PI * 0.5), bench_p2)
 				_get_prop_bucket(bench_p2)["benches"].append(b_xf2)
 				_prop_counts["benches"] += 1
 
 			var hyd_p := Vector3(rx + 9.2, 0.0, rz + 16.5)
 			if _is_prop_clear(hyd_p.x, hyd_p.z):
-				hyd_p.y = CityData.get_ground_height(hyd_p.x, hyd_p.z)
+				hyd_p.y = maxf(CityData.get_ground_height(hyd_p.x, hyd_p.z), 0.115)
 				_get_prop_bucket(hyd_p)["hydrants"].append(Transform3D(Basis.IDENTITY, hyd_p))
 				_prop_counts["hydrants"] += 1
 
 			var hyd_p2 := Vector3(rx - 9.2, 0.0, rz - 16.5)
 			if _is_prop_clear(hyd_p2.x, hyd_p2.z):
-				hyd_p2.y = CityData.get_ground_height(hyd_p2.x, hyd_p2.z)
+				hyd_p2.y = maxf(CityData.get_ground_height(hyd_p2.x, hyd_p2.z), 0.115)
 				_get_prop_bucket(hyd_p2)["hydrants"].append(Transform3D(Basis(Vector3.UP, PI), hyd_p2))
 				_prop_counts["hydrants"] += 1
 
 			var bin_p := Vector3(rx + 9.5, 0.0, rz - 14.5)
 			if _is_prop_clear(bin_p.x, bin_p.z):
-				bin_p.y = CityData.get_ground_height(bin_p.x, bin_p.z)
+				bin_p.y = maxf(CityData.get_ground_height(bin_p.x, bin_p.z), 0.115)
 				_get_prop_bucket(bin_p)["bins"].append(Transform3D(Basis.IDENTITY, bin_p))
 				_prop_counts["trash_bins"] += 1
 
 			var bin_p2 := Vector3(rx - 9.5, 0.0, rz + 14.5)
 			if _is_prop_clear(bin_p2.x, bin_p2.z):
-				bin_p2.y = CityData.get_ground_height(bin_p2.x, bin_p2.z)
+				bin_p2.y = maxf(CityData.get_ground_height(bin_p2.x, bin_p2.z), 0.115)
 				_get_prop_bucket(bin_p2)["bins"].append(Transform3D(Basis.IDENTITY, bin_p2))
 				_prop_counts["trash_bins"] += 1
 			idx += 1
 
-	# Sunset Boardwalk promenade benches & trash bins overlooking Coral Beach!
-	for bz in range(110, 335, 22):
-		var bp := Vector3(343.5, 0.0, float(bz))
-		if _is_prop_clear(bp.x, bp.z):
-			bp.y = CityData.get_ground_height(bp.x, bp.z)
-			_get_prop_bucket(bp)["benches"].append(Transform3D(Basis(Vector3.UP, -PI * 0.5), bp))
-			_prop_counts["benches"] += 1
-		var tp := Vector3(341.0, 0.0, float(bz) + 8.0)
-		if _is_prop_clear(tp.x, tp.z):
-			tp.y = CityData.get_ground_height(tp.x, tp.z)
-			_get_prop_bucket(tp)["bins"].append(Transform3D(Basis.IDENTITY, tp))
-			_prop_counts["trash_bins"] += 1
+	# Sunset Boardwalk promenade benches & trash bins sitting cleanly ON top of y=0.72 deck
+	for bz in range(106, 314, 24):
+		var bp := Vector3(343.6, 0.72, float(bz))
+		_get_prop_bucket(bp)["benches"].append(Transform3D(Basis(Vector3.UP, -PI * 0.5), bp))
+		_prop_counts["benches"] += 1
+		var tp := Vector3(341.0, 0.72, float(bz) + 8.0)
+		_get_prop_bucket(tp)["bins"].append(Transform3D(Basis.IDENTITY, tp))
+		_prop_counts["trash_bins"] += 1
 
 	# Commercial Port Shipping Containers (stacked 1-high and 2-high in dock rows!)
 	var cont_rows: Array[Vector3] = [
@@ -1729,7 +2010,7 @@ func _build_downtown_civic_plaza() -> void:
 	ap_mesh.size = Vector3(112.0, 0.05, 112.0)
 	apron.mesh = ap_mesh
 	apron.position = Vector3(-4.0, 0.015, 6.0)
-	apron.material_override = _mats["sidewalk"]
+	apron.material_override = _mats["plaza_stone"]
 	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	plaza.add_child(apron)
 

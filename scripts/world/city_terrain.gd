@@ -37,6 +37,7 @@ func build_world(chunk_streamer: Node = null) -> void:
 	_build_terrain_mesh_and_collision()
 	_build_water_plane()
 	_build_road_network_and_sidewalks()
+	_build_secondary_roads_and_lots()
 	_build_harbor_bridges(chunk_streamer)
 	_build_elevated_coastal_highway(chunk_streamer)
 	_build_sunset_boardwalk(chunk_streamer)
@@ -44,6 +45,7 @@ func build_world(chunk_streamer: Node = null) -> void:
 	_build_bayview_marina(chunk_streamer)
 	_build_palms_multimesh()
 	_build_mangroves_multimesh()
+	_build_broadleaf_and_bus_stops()
 	_build_streetlamps_multimesh()
 
 
@@ -182,13 +184,13 @@ func _build_terrain_mesh_and_collision() -> void:
 
 
 func _sample_terrain_color(x: float, z: float, h: float) -> Color:
-	var c_concrete := Color("#b6b1a6")
-	var c_old_town := Color("#c8bea9")
-	var c_sand := Color("#ebd2a0")
-	var c_wet_sand := Color("#9c8357")
-	var c_turf := Color("#4c844a")
+	var c_concrete := Color("#9c968b")
+	var c_old_town := Color("#b2a692")
+	var c_sand := Color("#d2b989")
+	var c_wet_sand := Color("#8e754d")
+	var c_turf := Color("#457540")
 	var c_swamp_mud := Color("#353f2c")
-	var c_swamp_moss := Color("#4d663a")
+	var c_swamp_moss := Color("#496037")
 
 	var col := c_concrete
 
@@ -231,7 +233,7 @@ func _sample_terrain_color(x: float, z: float, h: float) -> Color:
 		var w_cay := ix * iz
 		if w_cay > 0.001:
 			var cay_turf := _smoothstep(0.15, 0.62, h)
-			var cay_col := c_sand.lerp(Color("#548f4d"), cay_turf)
+			var cay_col := c_sand.lerp(Color("#497e43"), cay_turf)
 			col = col.lerp(cay_col, w_cay)
 
 	return col
@@ -240,8 +242,8 @@ func _sample_terrain_color(x: float, z: float, h: float) -> Color:
 func _build_water_plane() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(3200.0, 3200.0)
-	plane.subdivide_width = 180
-	plane.subdivide_depth = 180
+	plane.subdivide_width = 120
+	plane.subdivide_depth = 120
 
 	_water_mat = ShaderMaterial.new()
 	var sh := load("res://shaders/water.gdshader") as Shader
@@ -395,6 +397,57 @@ func _build_road_network_and_sidewalks() -> void:
 	_create_mesh_node("SidewalksCurbsMesh", sw_verts, sw_norms, sw_uvs, sw_idx, sw_mat)
 	_create_mesh_node("RoadYellowLinesMesh", yel_verts, yel_norms, yel_uvs, yel_idx, yel_mat)
 	_create_mesh_node("RoadWhiteLinesMesh", wht_verts, wht_norms, wht_uvs, wht_idx, wht_mat)
+
+
+func _build_secondary_roads_and_lots() -> void:
+	var sec_mat := ProcAssets.get_material("asphalt_lot")
+	var line_mat := ProcAssets.get_material("road_line_white")
+	var iron_mat := ProcAssets.get_material("dark_metal")
+
+	var sv := PackedVector3Array(); var sn := PackedVector3Array(); var suv := PackedVector2Array(); var si := PackedInt32Array()
+	var lv := PackedVector3Array(); var ln := PackedVector3Array(); var luv := PackedVector2Array(); var li := PackedInt32Array()
+	var mv := PackedVector3Array(); var mn := PackedVector3Array(); var muv := PackedVector2Array(); var mi := PackedInt32Array()
+
+	for sr in CityData.SECONDARY_ROADS:
+		var a: Vector2 = sr["from"]
+		var b: Vector2 = sr["to"]
+		var w := float(sr.get("width", 10.0))
+		var mid := (a + b) * 0.5
+		var span := b - a
+		var sx := maxf(absf(span.x), w)
+		var sz := maxf(absf(span.y), w)
+		var y := maxf(CityData.get_ground_height(mid.x, mid.y), 0.0) + 0.025
+		_add_quad_xz(sv, sn, suv, si, Vector3(mid.x, y, mid.y), sx, sz)
+		if absf(span.x) > absf(span.y):
+			_add_quad_xz(lv, ln, luv, li, Vector3(mid.x, y + 0.015, mid.y), sx - 8.0, 0.14)
+		else:
+			_add_quad_xz(lv, ln, luv, li, Vector3(mid.x, y + 0.015, mid.y), 0.14, sz - 8.0)
+
+	for lot in CityData.PARKING_LOTS:
+		var r: Rect2 = lot["rect"]
+		var lc := r.position + r.size * 0.5
+		var ly := maxf(CityData.get_ground_height(lc.x, lc.y), 0.0) + 0.024
+		_add_quad_xz(sv, sn, suv, si, Vector3(lc.x, ly, lc.y), r.size.x, r.size.y)
+		# Perimeter border & white parking bay stalls
+		var bay_x := r.position.x + 4.0
+		while bay_x <= r.end.x - 4.0:
+			_add_quad_xz(lv, ln, luv, li, Vector3(bay_x, ly + 0.014, r.position.y + 3.8), 0.14, 5.4)
+			_add_quad_xz(lv, ln, luv, li, Vector3(bay_x, ly + 0.014, r.end.y - 3.8), 0.14, 5.4)
+			bay_x += 3.6
+
+	# Manhole / drainage covers near intersections
+	for rx in CityData.ROAD_XS:
+		for rz in CityData.ROAD_ZS:
+			if CityData.is_water(rx, rz):
+				continue
+			for off in [Vector2(5.2, 5.2), Vector2(-5.2, -5.2)]:
+				var mx: float = rx + float(off.x)
+				var mz: float = rz + float(off.y)
+				_add_quad_xz(mv, mn, muv, mi, Vector3(mx, 0.048, mz), 0.85, 0.85)
+
+	_create_mesh_node("SecondaryRoadsAndLotsMesh", sv, sn, suv, si, sec_mat)
+	_create_mesh_node("ParkingBayLinesMesh", lv, ln, luv, li, line_mat)
+	_create_mesh_node("RoadDrainCoversMesh", mv, mn, muv, mi, iron_mat)
 
 
 func _build_harbor_bridges(chunk_streamer: Node) -> void:
@@ -773,11 +826,11 @@ func _build_sunset_boardwalk(chunk_streamer: Node) -> void:
 			_add_piling(bw, Vector3(x_p, -1.6, pz), 4.4, 0.26, wood_mat)
 		x_p += 14.0
 
-	# Boardwalk perimeter railings
-	_add_railing(bw, Vector3(346.8, deck_y + 0.52, 146.0), Vector3(0.18, 1.0, 112.0), wood_mat)
-	_add_railing(bw, Vector3(346.8, deck_y + 0.52, 267.0), Vector3(0.18, 1.0, 106.0), wood_mat)
-	_add_railing(bw, Vector3(382.5, deck_y + 0.52, 205.9), Vector3(68.0, 1.0, 0.18), metal_mat)
-	_add_railing(bw, Vector3(382.5, deck_y + 0.52, 214.1), Vector3(68.0, 1.0, 0.18), metal_mat)
+	# Open post-and-rail boardwalk perimeter railings (clear ocean sightline + collision)
+	_add_open_railing(bw, Vector3(346.8, deck_y, 146.0), 112.0, true, wood_mat)
+	_add_open_railing(bw, Vector3(346.8, deck_y, 267.0), 106.0, true, wood_mat)
+	_add_open_railing(bw, Vector3(382.5, deck_y, 205.9), 68.0, false, metal_mat)
+	_add_open_railing(bw, Vector3(382.5, deck_y, 214.1), 68.0, false, metal_mat)
 
 	if chunk_streamer != null and chunk_streamer.has_method("register_node"):
 		chunk_streamer.call("register_node", bw, Vector3(365.0, 0.5, 210.0), true, 560.0)
@@ -853,6 +906,8 @@ func _build_palms_multimesh() -> void:
 		var z := -460.0 + float(i) * 9.8 + _rng.randf_range(-2.2, 2.2)
 		var x := _rng.randf_range(314.0, 336.0)
 		if absf(z - 210.0) < 12.0 and x > 325.0:
+			continue
+		if not _is_valid_tree_spot(x, z):
 			continue
 		var h := CityData.get_ground_height(x, z)
 		if h > CityData.WATER_Y + 0.4:
@@ -951,7 +1006,7 @@ func _build_streetlamps_multimesh() -> void:
 	var lamp_mesh := _create_streetlamp_mesh()
 	var transforms: Array[Transform3D] = []
 
-	# North-South roads (facing inward onto road)
+	# North-South roads (facing inward onto road, skipping x=280 elevated highway bent zone)
 	for rx in CityData.ROAD_XS:
 		for zi in range(CityData.ROAD_ZS.size() - 1):
 			var z0 := CityData.ROAD_ZS[zi] + 18.0
@@ -959,11 +1014,12 @@ func _build_streetlamps_multimesh() -> void:
 			var z := z0
 			var toggle := 0
 			while z <= z1:
-				var side := -1.0 if (toggle % 2 == 0) else 1.0
-				var lx: float = rx + side * 9.8
-				var yaw := PI * 0.5 if side < 0.0 else -PI * 0.5
-				var basis := Basis(Vector3.UP, yaw)
-				transforms.append(Transform3D(basis, Vector3(lx, 0.11, z)))
+				if not (is_equal_approx(rx, 280.0) and z >= -445.0 and z <= -35.0):
+					var side := -1.0 if (toggle % 2 == 0) else 1.0
+					var lx: float = rx + side * 9.8
+					var yaw := PI * 0.5 if side < 0.0 else -PI * 0.5
+					var basis := Basis(Vector3.UP, yaw)
+					transforms.append(Transform3D(basis, Vector3(lx, 0.115, z)))
 				toggle += 1
 				z += 44.0
 
@@ -1242,11 +1298,92 @@ func _is_valid_tree_spot(x: float, z: float) -> bool:
 	for shop in CityData.SHOPS:
 		var sx := float(shop["x"])
 		var sz := float(shop["z"])
-		if Vector2(x - sx, z - sz).length() < 16.0:
+		if Vector2(x - sx, z - sz).length() < 18.0:
 			return false
-	if Vector2(x - CityData.SPAWN_POS.x, z - CityData.SPAWN_POS.z).length() < 10.0:
+	if Vector2(x - CityData.SPAWN_POS.x, z - CityData.SPAWN_POS.z).length() < 12.0:
+		return false
+	if CityData.is_point_in_building(x, z, 3.5):
+		return false
+	for lot in CityData.PARKING_LOTS:
+		if (lot["rect"] as Rect2).grow(2.0).has_point(Vector2(x, z)):
+			return false
+	# Keep beachfront resort strips clear of palm clipping
+	if x > 304.0 and x < 334.0 and z > -196.0 and z < 80.0:
 		return false
 	return true
+
+
+func _build_broadleaf_and_bus_stops() -> void:
+	# Broadleaf tropical shade trees in parks & suburban boulevards
+	var t_mesh := _create_mangrove_tree_mesh()
+	var tree_xfs: Array[Transform3D] = []
+	var park_spots := [
+		Vector3(-278.0, 0.0, -278.0), Vector3(-262.0, 0.0, -278.0), Vector3(-164.0, 0.0, -278.0),
+		Vector3(-164.0, 0.0, -162.0), Vector3(-278.0, 0.0, -162.0), Vector3(-206.0, 0.0, -272.0),
+		Vector3(-265.0, 0.0, 146.0), Vector3(-242.0, 0.0, 152.0),
+		Vector3(212.0, 0.0, 412.0), Vector3(268.0, 0.0, 412.0),
+	]
+	for ps in park_spots:
+		var gh := CityData.get_ground_height(ps.x, ps.z)
+		tree_xfs.append(Transform3D(Basis(Vector3.UP, _rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * 1.15), Vector3(ps.x, gh, ps.z)))
+	if not tree_xfs.is_empty():
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "BroadleafTreesMultiMesh"
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = t_mesh
+		mm.instance_count = tree_xfs.size()
+		for i in range(tree_xfs.size()):
+			mm.set_instance_transform(i, tree_xfs[i])
+		mmi.multimesh = mm
+		mmi.visibility_range_end = 440.0
+		add_child(mmi)
+
+	# Modern glass-and-steel Bus Shelters along Downtown & Commercial boulevards
+	var shelter_spots := [
+		{"pos": Vector3(-109.8, 0.115, -36.0), "yaw": PI * 0.5},
+		{"pos": Vector3(69.8, 0.115, 22.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(90.2, 0.115, -162.0), "yaw": PI * 0.5},
+		{"pos": Vector3(-130.2, 0.115, 198.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(269.8, 0.115, 150.0), "yaw": -PI * 0.5},
+	]
+	var frame_mat := ProcAssets.get_material("dark_metal")
+	var glass_mat := ProcAssets.get_material("glass_storefront")
+	var bench_mat := ProcAssets.get_material("wood_boardwalk")
+	for i in range(shelter_spots.size()):
+		var sp: Dictionary = shelter_spots[i]
+		var sh := StaticBody3D.new()
+		sh.name = "BusShelter_%d" % i
+		sh.position = sp["pos"]
+		sh.rotation.y = float(sp["yaw"])
+		add_child(sh)
+		_add_walkable_box(sh, Vector3(0.0, 2.45, 0.0), Vector3(4.2, 0.14, 1.9), frame_mat)
+		for sx in [-1.95, 1.95]:
+			_add_walkable_box(sh, Vector3(sx, 1.22, -0.78), Vector3(0.12, 2.44, 0.12), frame_mat)
+			_add_walkable_box(sh, Vector3(sx, 1.22, 0.78), Vector3(0.12, 2.44, 0.12), frame_mat)
+		_add_railing(sh, Vector3(0.0, 1.25, -0.80), Vector3(3.8, 2.1, 0.06), glass_mat)
+		_add_walkable_box(sh, Vector3(0.0, 0.48, -0.45), Vector3(2.8, 0.10, 0.52), bench_mat)
+
+
+func _add_open_railing(parent: Node3D, center: Vector3, length: float, along_z: bool, mat: Material) -> void:
+	var rail_body := StaticBody3D.new()
+	parent.add_child(rail_body)
+	var top_size := Vector3(0.14, 0.10, length) if along_z else Vector3(length, 0.10, 0.14)
+	var mid_size := Vector3(0.08, 0.06, length) if along_z else Vector3(length, 0.06, 0.08)
+	_add_railing(parent, center + Vector3(0.0, 0.98, 0.0), top_size, mat)
+	_add_railing(parent, center + Vector3(0.0, 0.52, 0.0), mid_size, mat)
+	var step := 4.0
+	var count := maxi(2, int(floor(length / step)))
+	for i in range(count + 1):
+		var offset := -length * 0.5 + (float(i) / float(count)) * length
+		var p := center + (Vector3(0.0, 0.50, offset) if along_z else Vector3(offset, 0.50, 0.0))
+		_add_railing(parent, p, Vector3(0.14, 1.0, 0.14), mat)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.24, 1.05, length) if along_z else Vector3(length, 1.05, 0.24)
+	cs.shape = bs
+	cs.position = center + Vector3(0.0, 0.52, 0.0)
+	rail_body.add_child(cs)
 
 
 func _add_walkable_box(parent: Node3D, center: Vector3, size: Vector3, mat: Material) -> void:
