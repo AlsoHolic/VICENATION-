@@ -4,9 +4,11 @@
 
 # Exported builds and packages
 builds/
+dist/
 *.apk
 *.aab
 *.pck
+*.idsig
 *.x86_64
 *.arm64
 *.exe
@@ -20,3 +22,7 @@ builds/
 *.bak
 .DS_Store
 Thumbs.db
+
+# Agent teamwork & temporary workspace state (preserve environment.json)
+.agents/*
+!.agents/environment.json
