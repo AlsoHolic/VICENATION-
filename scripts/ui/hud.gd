@@ -957,10 +957,12 @@ func show_toast(title: String, body: String = "", kind: String = "info") -> void
 		_toast_vbox.remove_child(oldest)
 		oldest.queue_free()
 
+	var card_ref: WeakRef = weakref(card)
 	var timer := get_tree().create_timer(3.2)
 	timer.timeout.connect(func() -> void:
-		if is_instance_valid(card):
-			card.queue_free()
+		var c: Node = card_ref.get_ref() as Node
+		if is_instance_valid(c):
+			c.queue_free()
 	)
 
 

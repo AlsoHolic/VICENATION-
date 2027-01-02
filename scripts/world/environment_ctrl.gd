@@ -357,7 +357,7 @@ func _apply_atmosphere(delta: float) -> void:
 		var moon_col := Color(0.54, 0.64, 0.82)
 		var sun_col := noon_col.lerp(sunset_col, clampf(sunset_w * 0.92, 0.0, 1.0))
 
-		var day_energy := lerpf(0.36, 1.32, day_w) * (1.0 - storminess * 0.68)
+		var day_energy := lerpf(0.34, 0.94, day_w) * (1.0 - storminess * 0.68)
 		var night_energy := lerpf(0.14, 0.24, night_w) * (1.0 - storminess * 0.45)
 		var interior_mul := 0.14 if GameState.in_interior else 1.0
 
@@ -382,7 +382,7 @@ func _apply_atmosphere(delta: float) -> void:
 		env.fog_density = base_fog * fog_mul
 		env.fog_light_color = fog_col
 		env.ambient_light_color = Color(0.14, 0.20, 0.29).lerp(Color(0.52, 0.62, 0.72), day_w).lerp(Color(0.58, 0.44, 0.38), sunset_w * 0.40)
-		var base_amb := lerpf(0.38, 0.78, day_w) * (1.0 - storminess * 0.35) + _lightning_flash * 0.32
+		var base_amb := lerpf(0.34, 0.50, day_w) * (1.0 - storminess * 0.35) + _lightning_flash * 0.32
 		env.ambient_light_energy = 0.28 if GameState.in_interior else base_amb
 
 	# Sync Tropical Water & Foliage Wind Shaders + Night Streetlamps

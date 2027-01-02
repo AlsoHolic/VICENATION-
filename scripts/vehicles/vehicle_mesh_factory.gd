@@ -213,15 +213,15 @@ static func _build_sedan_family(
 	_add_box(chassis, Vector3(1.44, 0.07, 1.48), roof_mat, Vector3(0.0, 1.41, 0.18), Vector3.ZERO, "Roof")
 	for sx in [-1.0, 1.0]:
 		# A-pillars
-		_add_box(chassis, Vector3(0.07, 0.68, 0.07), roof_mat, Vector3(sx * 0.72, 1.14, -0.56), Vector3(-36.0, 0.0, sx * 10.0))
+		_add_box(chassis, Vector3(0.07, 0.68, 0.07), roof_mat, Vector3(sx * 0.72, 1.14, -0.56), Vector3(36.0, 0.0, sx * 10.0))
 		# B-pillars
 		_add_box(chassis, Vector3(0.06, 0.54, 0.08), trim_mat, Vector3(sx * 0.74, 1.14, 0.22), Vector3(0.0, 0.0, sx * 9.0))
 		# C-pillars
-		_add_box(chassis, Vector3(0.08, 0.64, 0.10), roof_mat, Vector3(sx * 0.72, 1.14, 1.04), Vector3(38.0, 0.0, sx * 10.0))
+		_add_box(chassis, Vector3(0.08, 0.64, 0.10), roof_mat, Vector3(sx * 0.72, 1.14, 1.04), Vector3(-38.0, 0.0, sx * 10.0))
 
 	# Tinted front windshield, rear glass, side window panes
-	_add_box(chassis, Vector3(1.40, 0.66, 0.025), glass_mat, Vector3(0.0, 1.14, -0.58), Vector3(-38.0, 0.0, 0.0), "Windshield")
-	_add_box(chassis, Vector3(1.38, 0.62, 0.025), glass_mat, Vector3(0.0, 1.14, 1.06), Vector3(40.0, 0.0, 0.0), "RearGlass")
+	_add_box(chassis, Vector3(1.40, 0.66, 0.025), glass_mat, Vector3(0.0, 1.14, -0.58), Vector3(38.0, 0.0, 0.0), "Windshield")
+	_add_box(chassis, Vector3(1.38, 0.62, 0.025), glass_mat, Vector3(0.0, 1.14, 1.06), Vector3(-40.0, 0.0, 0.0), "RearGlass")
 	for sx in [-1.0, 1.0]:
 		_add_box(chassis, Vector3(0.02, 0.44, 1.32), glass_mat, Vector3(sx * 0.77, 1.14, 0.22), Vector3(0.0, 0.0, sx * 9.0))
 
@@ -328,12 +328,12 @@ static func _build_sports(
 	# Low coupe roof & fastback pillars
 	_add_box(chassis, Vector3(1.36, 0.06, 1.18), body_mat, Vector3(0.0, 1.21, 0.18), Vector3.ZERO, "CoupeRoof")
 	for sx in [-1.0, 1.0]:
-		_add_box(chassis, Vector3(0.07, 0.62, 0.07), trim_mat, Vector3(sx * 0.68, 0.98, -0.48), Vector3(-48.0, 0.0, sx * 12.0))
-		_add_box(chassis, Vector3(0.08, 0.68, 0.11), body_mat, Vector3(sx * 0.68, 0.99, 1.04), Vector3(52.0, 0.0, sx * 12.0))
+		_add_box(chassis, Vector3(0.07, 0.62, 0.07), trim_mat, Vector3(sx * 0.68, 0.98, -0.48), Vector3(48.0, 0.0, sx * 12.0))
+		_add_box(chassis, Vector3(0.08, 0.68, 0.11), body_mat, Vector3(sx * 0.68, 0.99, 1.04), Vector3(-52.0, 0.0, sx * 12.0))
 
 	# Tinted raked windshield & rear fastback glass
-	_add_box(chassis, Vector3(1.34, 0.62, 0.025), glass_mat, Vector3(0.0, 0.99, -0.50), Vector3(-48.0, 0.0, 0.0), "Windshield")
-	_add_box(chassis, Vector3(1.30, 0.68, 0.025), glass_mat, Vector3(0.0, 1.00, 1.05), Vector3(52.0, 0.0, 0.0), "RearGlass")
+	_add_box(chassis, Vector3(1.34, 0.62, 0.025), glass_mat, Vector3(0.0, 0.99, -0.50), Vector3(48.0, 0.0, 0.0), "Windshield")
+	_add_box(chassis, Vector3(1.30, 0.68, 0.025), glass_mat, Vector3(0.0, 1.00, 1.05), Vector3(-52.0, 0.0, 0.0), "RearGlass")
 	for sx in [-1.0, 1.0]:
 		_add_box(chassis, Vector3(0.02, 0.36, 1.15), glass_mat, Vector3(sx * 0.75, 0.98, 0.22), Vector3(0.0, 0.0, sx * 14.0))
 
@@ -407,12 +407,12 @@ static func _build_truck(
 	# Cab roof & pillars
 	_add_box(chassis, Vector3(1.66, 0.08, 1.16), body_mat, Vector3(0.0, 1.88, -0.20), Vector3.ZERO, "CabRoof")
 	for sx in [-1.0, 1.0]:
-		_add_box(chassis, Vector3(0.08, 0.68, 0.09), body_mat, Vector3(sx * 0.84, 1.56, -0.84), Vector3(-24.0, 0.0, sx * 7.0))
-		_add_box(chassis, Vector3(0.10, 0.66, 0.12), body_mat, Vector3(sx * 0.84, 1.56, 0.32), Vector3(8.0, 0.0, sx * 6.0))
+		_add_box(chassis, Vector3(0.08, 0.68, 0.09), body_mat, Vector3(sx * 0.84, 1.56, -0.84), Vector3(24.0, 0.0, sx * 7.0))
+		_add_box(chassis, Vector3(0.10, 0.66, 0.12), body_mat, Vector3(sx * 0.84, 1.56, 0.32), Vector3(-8.0, 0.0, sx * 6.0))
 
 	# Tinted cab glass
-	_add_box(chassis, Vector3(1.60, 0.64, 0.03), glass_mat, Vector3(0.0, 1.56, -0.86), Vector3(-24.0, 0.0, 0.0), "Windshield")
-	_add_box(chassis, Vector3(1.56, 0.56, 0.03), glass_mat, Vector3(0.0, 1.56, 0.34), Vector3(6.0, 0.0, 0.0), "CabRearGlass")
+	_add_box(chassis, Vector3(1.60, 0.64, 0.03), glass_mat, Vector3(0.0, 1.56, -0.86), Vector3(24.0, 0.0, 0.0), "Windshield")
+	_add_box(chassis, Vector3(1.56, 0.56, 0.03), glass_mat, Vector3(0.0, 1.56, 0.34), Vector3(-6.0, 0.0, 0.0), "CabRearGlass")
 	for sx in [-1.0, 1.0]:
 		_add_box(chassis, Vector3(0.02, 0.52, 0.96), glass_mat, Vector3(sx * 0.88, 1.54, -0.24), Vector3(0.0, 0.0, sx * 7.0))
 
@@ -678,10 +678,10 @@ static func _build_boat(
 		_add_cyl(chassis, 0.02, 0.02, 1.65, chrome_mat, Vector3(sx * 0.45, 0.72, -1.55), Vector3(90.0, -sx * 16.0, 0.0))
 
 	# Wrap-around tinted windshield & aluminum frame
-	_add_box(chassis, Vector3(1.62, 0.44, 0.03), glass_mat, Vector3(0.0, 0.82, -0.58), Vector3(-36.0, 0.0, 0.0), "BoatWindshield")
+	_add_box(chassis, Vector3(1.62, 0.44, 0.03), glass_mat, Vector3(0.0, 0.82, -0.58), Vector3(36.0, 0.0, 0.0), "BoatWindshield")
 	_add_box(chassis, Vector3(1.68, 0.04, 0.05), chrome_mat, Vector3(0.0, 1.00, -0.45))
 	for sx in [-1.0, 1.0]:
-		_add_box(chassis, Vector3(0.03, 0.42, 0.64), glass_mat, Vector3(sx * 0.84, 0.82, -0.20), Vector3(-12.0, 0.0, sx * 8.0))
+		_add_box(chassis, Vector3(0.03, 0.42, 0.64), glass_mat, Vector3(sx * 0.84, 0.82, -0.20), Vector3(12.0, 0.0, sx * 8.0))
 
 	# Helm console & steering wheel
 	_add_box(chassis, Vector3(0.68, 0.54, 0.44), white_hull, Vector3(0.0, 0.44, -0.34))
@@ -831,10 +831,10 @@ static func _build_wheel_arch(parent: Node3D, arch_r: float, arch_w: float, px: 
 	for i in range(segs):
 		var ang := lerpf(-1.18, 1.18, float(i) / float(segs - 1))
 		var seg := MeshInstance3D.new()
-		seg.mesh = _get_cached_box(Vector3(arch_w, 0.065, arch_r * 0.34))
+		seg.mesh = _get_cached_box(Vector3(arch_w, 0.055, arch_r * 0.34))
 		seg.material_override = mat
 		seg.position = Vector3(px, py + cos(ang) * arch_r, pz + sin(ang) * arch_r)
-		seg.rotation = Vector3(-ang, 0.0, 0.0)
+		seg.rotation = Vector3(ang, 0.0, 0.0)
 		parent.add_child(seg)
 
 
@@ -861,13 +861,13 @@ static func _build_civilian_suv(root: Node3D, chassis: Node3D, body_mat: Standar
 	_add_box(chassis, Vector3(1.96, 0.22, 0.18), trim_mat, Vector3(0.0, 0.44, 2.32))
 	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.40, 0.40, 0.74, -0.68, 0.38, true)
 	_add_box(chassis, Vector3(1.74, 0.09, 2.98), body_mat, Vector3(0.0, 1.76, 0.78))
-	_add_box(chassis, Vector3(1.64, 0.56, 0.035), glass_mat, Vector3(0.0, 1.42, -0.78), Vector3(-28.0, 0.0, 0.0))
-	_add_box(chassis, Vector3(1.64, 0.54, 0.035), glass_mat, Vector3(0.0, 1.42, 2.24), Vector3(10.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.64, 0.56, 0.035), glass_mat, Vector3(0.0, 1.42, -0.78), Vector3(28.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.64, 0.54, 0.035), glass_mat, Vector3(0.0, 1.42, 2.24), Vector3(-10.0, 0.0, 0.0))
 	for sx in [-1.0, 1.0]:
 		_add_box(chassis, Vector3(0.03, 0.48, 2.52), glass_mat, Vector3(sx * 0.88, 1.42, 0.66))
-		_add_box(chassis, Vector3(0.09, 0.66, 0.12), body_mat, Vector3(sx * 0.86, 1.42, -0.70), Vector3(-28.0, 0.0, 0.0))
+		_add_box(chassis, Vector3(0.09, 0.66, 0.12), body_mat, Vector3(sx * 0.86, 1.42, -0.70), Vector3(28.0, 0.0, 0.0))
 		_add_box(chassis, Vector3(0.09, 0.64, 0.14), body_mat, Vector3(sx * 0.86, 1.42, 0.32))
-		_add_box(chassis, Vector3(0.11, 0.64, 0.22), body_mat, Vector3(sx * 0.86, 1.42, 2.18), Vector3(10.0, 0.0, 0.0))
+		_add_box(chassis, Vector3(0.11, 0.64, 0.22), body_mat, Vector3(sx * 0.86, 1.42, 2.18), Vector3(-10.0, 0.0, 0.0))
 		_add_box(chassis, Vector3(0.05, 0.07, 2.10), chrome_mat, Vector3(sx * 0.72, 1.84, 0.85))
 		_add_box(chassis, Vector3(0.16, 0.09, 0.11), body_mat, Vector3(sx * 1.02, 1.12, -0.58))
 	_add_lights_pair(chassis, hl_mat, bl_mat, 0.68, 0.84, -2.31, 0.72, 0.88, 2.31, out)
@@ -893,7 +893,7 @@ static func _build_van(root: Node3D, chassis: Node3D, body_mat: StandardMaterial
 	_add_box(chassis, Vector3(2.02, 0.82, 4.92), body_mat, Vector3(0.0, 0.88, 0.02))
 	_add_box(chassis, Vector3(1.98, 1.02, 3.45), body_mat, Vector3(0.0, 1.72, 0.72))
 	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.44, 0.44, 0.80, -1.48, -0.42, false)
-	_add_box(chassis, Vector3(1.80, 0.68, 0.04), glass_mat, Vector3(0.0, 1.58, -1.56), Vector3(-24.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.80, 0.68, 0.04), glass_mat, Vector3(0.0, 1.58, -1.56), Vector3(24.0, 0.0, 0.0))
 	_add_box(chassis, Vector3(1.90, 0.10, 1.05), body_mat, Vector3(0.0, 2.20, -0.92))
 	for sx in [-1.0, 1.0]:
 		_add_box(chassis, Vector3(0.03, 0.56, 1.05), glass_mat, Vector3(sx * 0.99, 1.58, -0.82))
@@ -919,7 +919,7 @@ static func _build_delivery(root: Node3D, chassis: Node3D, body_mat: StandardMat
 	# Cab
 	_add_box(chassis, Vector3(2.10, 1.15, 2.05), body_mat, Vector3(0.0, 1.10, -2.02))
 	_add_cabin_interior(chassis, interior_mat, seat_mat, dark_mat, chrome_mat, -0.46, 0.46, 0.94, -2.72, -1.35, false)
-	_add_box(chassis, Vector3(1.92, 0.78, 0.04), glass_mat, Vector3(0.0, 1.98, -2.86), Vector3(-14.0, 0.0, 0.0))
+	_add_box(chassis, Vector3(1.92, 0.78, 0.04), glass_mat, Vector3(0.0, 1.98, -2.86), Vector3(14.0, 0.0, 0.0))
 	_add_box(chassis, Vector3(2.06, 0.12, 1.48), body_mat, Vector3(0.0, 2.40, -2.02))
 	# Cargo box
 	_add_box(chassis, Vector3(2.26, 2.38, 4.18), box_mat, Vector3(0.0, 1.82, 0.98))

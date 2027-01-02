@@ -1159,6 +1159,7 @@ func _update_camera(dt: float) -> void:
 	camera.fov = lerpf(camera.fov, _target_fov, cam_blend)
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, _target_spring_len, cam_blend)
 	spring_arm.position.x = lerpf(spring_arm.position.x, _target_shoulder_x, cam_blend)
+	spring_arm.position.z = lerpf(spring_arm.position.z, -0.26 if (is_fp and not _in_vehicle) else 0.0, cam_blend)
 
 	if _cam_shake > 0.001:
 		camera.h_offset = randf_range(-_cam_shake, _cam_shake) * 0.14

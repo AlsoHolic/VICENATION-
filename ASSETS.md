@@ -17,7 +17,7 @@ All assets in **VICE NATION** (*Solara Bay*) are **100% original** and procedura
 - **Source:**
   - `shaders/sky_tropical.gdshader` — Procedural tropical Rayleigh/Mie sky dome, sun/moon discs, layered clouds, night stars, lightning flash.
   - `shaders/water.gdshader` — Gerstner-wave coastal ocean with Vulkan `[0,1]` and GLES3/WebGL2 `[-1,1]` depth reconstruction, Beer-Lambert absorption, foam, and Fresnel sky reflection.
-  - `shaders/foliage_sway.gdshader` (if present in repo) — Wind-animated palm and tree foliage shader.
+  - `shaders/foliage_wind.gdshader` — Wind-animated palm and tree foliage shader.
 - **License:** Original work — CC0 / project MIT-compatible.
 
 ## 4. Audio (Music, SFX & Ambience)

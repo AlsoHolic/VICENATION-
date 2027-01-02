@@ -113,6 +113,10 @@ void fragment() {
 		upos.xyz /= max(abs(upos.w), 0.0001) * sign(upos.w + 0.000001);
 		water_depth = max(0.0, (-VERTEX.z) - (-upos.z));
 	}
+	// Guard against Reverse-Z/software-rasterizer zero depth on open ocean planes
+	if (water_depth < 0.04) {
+		water_depth = 8.0;
+	}
 
 	float depth_t = 1.0 - exp(-water_depth * water_clarity);
 	vec3 shallow_col = mix(shallow_color.rgb, swamp_color.rgb, v_swamp_mask * 0.85);
@@ -126,20 +130,21 @@ void fragment() {
 	vec3 view_refl = reflect(-VIEW, NORMAL);
 	vec3 world_refl = normalize((INV_VIEW_MATRIX * vec4(view_refl, 0.0)).xyz);
 	vec3 sky_refl = mix(sky_horizon_color, sky_zenith_color, clamp(world_refl.y * 1.4, 0.0, 1.0));
-	vec3 water_col = mix(body_col, sky_refl, fresnel * 0.74);
+	vec3 water_col = mix(body_col, sky_refl, fresnel * 0.62);
 
-	// Shoreline lacy foam & surf bands
+	// Shoreline lacy foam & surf bands (restrained so shallow shelves stay turquoise)
 	float foam_n1 = noise2d(v_world_pos.xz * 0.75 + vec2(t * 0.18, -t * 0.12));
 	float foam_n2 = noise2d(v_world_pos.xz * 1.85 - vec2(t * 0.25, t * 0.21));
 	float foam_tex = foam_n1 * 0.6 + foam_n2 * 0.4;
 
-	float shore_band = 1.0 - smoothstep(0.05, foam_distance, water_depth);
-	float surf_line = smoothstep(0.58, 0.95, sin(water_depth * 5.2 - t * 2.4 + foam_tex * 2.4) * 0.5 + 0.5);
-	surf_line *= (1.0 - smoothstep(0.25, foam_distance * 1.45, water_depth)) * (1.0 - v_swamp_mask * 0.8);
+	float eff_foam_d = min(foam_distance, 1.25);
+	float shore_band = 1.0 - smoothstep(0.08, eff_foam_d, water_depth);
+	float surf_line = smoothstep(0.68, 0.96, sin(water_depth * 5.2 - t * 2.4 + foam_tex * 2.4) * 0.5 + 0.5);
+	surf_line *= (1.0 - smoothstep(0.30, eff_foam_d * 1.35, water_depth)) * (1.0 - v_swamp_mask * 0.8);
 
-	float shore_foam = shore_band * smoothstep(0.24, 0.66, foam_tex + shore_band * 0.48);
-	float crest_foam = smoothstep(0.84, 0.99, v_wave_crest) * smoothstep(0.45, 0.78, foam_tex) * 0.22 * (1.0 - v_swamp_mask);
-	float foam = clamp(shore_foam + surf_line * 0.52 + crest_foam, 0.0, 1.0);
+	float shore_foam = shore_band * smoothstep(0.36, 0.74, foam_tex + shore_band * 0.32) * 0.58;
+	float crest_foam = smoothstep(0.86, 0.99, v_wave_crest) * smoothstep(0.50, 0.80, foam_tex) * 0.16 * (1.0 - v_swamp_mask);
+	float foam = clamp(shore_foam + surf_line * 0.30 + crest_foam, 0.0, 0.72);
 
 	// Specular sun glitter across micro-ripples
 	vec3 sdir_w = normalize(sun_dir + vec3(0.0001));
@@ -147,8 +152,8 @@ void fragment() {
 	vec3 half_v = normalize(sdir_v + VIEW);
 	float sun_above = smoothstep(-0.04, 0.12, sdir_w.y);
 	float ndoth = max(dot(NORMAL, half_v), 0.0);
-	float sun_broad = pow(ndoth, 84.0) * 0.42;
-	float sun_glitter = pow(ndoth, 460.0) * 3.1;
+	float sun_broad = pow(ndoth, 84.0) * 0.36;
+	float sun_glitter = pow(ndoth, 460.0) * 2.6;
 	vec3 glitter = sun_color * (sun_broad + sun_glitter) * specular_strength * sun_above * (1.0 - foam * 0.85);
 
 	ALBEDO = mix(water_col, foam_color.rgb, foam);
@@ -156,5 +161,5 @@ void fragment() {
 	ROUGHNESS = mix(roughness, 0.58, foam);
 	SPECULAR = 0.78;
 	EMISSION = glitter;
-	ALPHA = clamp(mix(0.68, 0.96, depth_t) + foam * 0.34 + fresnel * 0.18, 0.64, 0.98);
+	ALPHA = clamp(mix(0.76, 0.96, depth_t) + foam * 0.24 + fresnel * 0.14, 0.74, 0.98);
 }

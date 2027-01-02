@@ -288,8 +288,9 @@ func _build_furnished_room(shop: Dictionary, origin: Vector3, accent: Color, lay
 	_add_room_box(room, body, Vector3(-w * 0.5 + 0.22, 0.10, 0.0), Vector3(0.08, 0.20, d), trim_mat)
 	_add_room_box(room, body, Vector3(w * 0.5 - 0.22, 0.10, 0.0), Vector3(0.08, 0.20, d), trim_mat)
 
-	# Glowing exit door on south (+Z) wall
-	_add_decor_box(room, Vector3(0.0, 1.4, d * 0.5 - 0.22), Vector3(2.3, 2.8, 0.16), ProcAssets.make_sign_material("EXIT TO STREET", Color("#4ba3a6"), Color("#121b24"), 1.65))
+	# Glass exit door on south (+Z) wall with properly proportioned header sign
+	_add_decor_box(room, Vector3(0.0, 1.25, d * 0.5 - 0.22), Vector3(2.1, 2.5, 0.12), ProcAssets.get_material("glass_storefront"))
+	_add_sign_board(room, Vector3(0.0, 2.68, d * 0.5 - 0.20), 2.2, 0.42, ProcAssets.make_sign_material("EXIT TO STREET", Color("#4ba3a6"), Color("#121b24"), 1.65), -1.0)
 	# Floor welcome mat separating exit trigger visually
 	_add_decor_box(room, Vector3(0.0, 0.02, d * 0.5 - 1.0), Vector3(2.6, 0.04, 1.3), ProcAssets.get_material("fabric_charcoal"))
 
@@ -312,7 +313,7 @@ func _build_furnished_room(shop: Dictionary, origin: Vector3, accent: Color, lay
 			_add_decor_box(room, Vector3(lx, h - 0.07, lz), Vector3(1.5, 0.10, 0.42), lmat)
 
 	# Backwall neon brand sign
-	_add_decor_box(room, Vector3(0.0, h - 1.2, -d * 0.5 + 0.26), Vector3(minf(w * 0.48, 6.4), 1.05, 0.12), ProcAssets.make_sign_material(String(shop["name"]).to_upper(), accent, Color("#0c1218"), 2.1))
+	_add_sign_board(room, Vector3(0.0, h - 1.2, -d * 0.5 + 0.26), minf(w * 0.48, 6.4), 1.05, ProcAssets.make_sign_material(String(shop["name"]).to_upper(), accent, Color("#0c1218"), 2.1), 1.0)
 
 	# Main checkout / interaction counter & shopkeeper NPC
 	if sid != "safehouse":
@@ -423,7 +424,7 @@ func _build_furnished_room(shop: Dictionary, origin: Vector3, accent: Color, lay
 				vr.position = Vector3(float(spec["x"]), 0.04, float(spec["z"]))
 				vr.rotation.y = float(spec["yaw"])
 				room.add_child(vr)
-				_add_decor_box(room, Vector3(float(spec["x"]), 1.15, float(spec["z"]) + 3.2), Vector3(2.2, 0.65, 0.12), ProcAssets.make_sign_material(String(spec["label"]), accent, Color("#0d151d"), 1.2))
+				_add_sign_board(room, Vector3(float(spec["x"]), 1.15, float(spec["z"]) + 3.2), 2.2, 0.65, ProcAssets.make_sign_material(String(spec["label"]), accent, Color("#0d151d"), 1.2), 1.0)
 
 		"garage":
 			_add_room_box(room, body, Vector3(-5.2, 0.9, 0.8), Vector3(1.1, 1.8, 4.4), metal_mat)
@@ -498,3 +499,23 @@ func _add_decor_box(room: Node3D, pos: Vector3, sz: Vector3, mat: Material) -> v
 	mi.position = pos
 	mi.material_override = mat
 	room.add_child(mi)
+
+
+func _add_sign_board(room: Node3D, pos: Vector3, width: float, height: float, mat: Material, facing_z: float = 1.0) -> void:
+	var back := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(width + 0.08, height + 0.08, 0.08)
+	back.mesh = bm
+	back.position = pos
+	back.material_override = ProcAssets.get_material("dark_metal")
+	room.add_child(back)
+
+	var face := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(width, height)
+	face.mesh = qm
+	face.position = pos + Vector3(0.0, 0.0, 0.048 * facing_z)
+	if facing_z < 0.0:
+		face.rotation.y = PI
+	face.material_override = mat
+	room.add_child(face)

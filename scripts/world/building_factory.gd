@@ -515,8 +515,8 @@ func _build_petrol_station_exterior(sx: float, sz: float, yaw: float, base_y: fl
 	# Drive-under canopy apron (clear 4.4m headroom!)
 	_add_box(st_roof, Vector3(0.0, 4.9, 5.2), Vector3(19.0, 0.65, 9.6))
 	_add_box(st_accent, Vector3(0.0, 5.28, 5.2), Vector3(19.3, 0.24, 9.9))
-	for cx_col in [-6.8, 0.0, 6.8]:
-		for cz_col in [2.6, 7.6]:
+	for cx_col in [-3.4, 3.4]:
+		for cz_col in [2.4, 7.8]:
 			_add_cyl(st_trim, Vector3(cx_col, 2.4, cz_col), 0.28, 0.30, 4.8, 8)
 			colliders.append({"pos": Vector3(cx_col, 2.4, cz_col), "size": Vector3(0.65, 4.8, 0.65)})
 
@@ -566,9 +566,16 @@ func _generate_recreation_park() -> void:
 	var st_roof: SurfaceTool = pack["roof"] # turf green field
 	var st_win: SurfaceTool = pack["win_lobby"] # white paint lines
 
-	# Paved walking cross-paths
+	# Paved walking cross-paths (with colliders so players stand flush on top)
 	_add_box(st_trim, Vector3(center.x, base_y + 0.02, center.z), Vector3(110.0, 0.05, 5.0))
 	_add_box(st_trim, Vector3(center.x, base_y + 0.02, center.z), Vector3(5.0, 0.05, 110.0))
+	for p_sz: Vector3 in [Vector3(110.0, 0.05, 5.0), Vector3(5.0, 0.05, 110.0)]:
+		var cs_walk := CollisionShape3D.new()
+		var bs_walk := BoxShape3D.new()
+		bs_walk.size = p_sz
+		cs_walk.shape = bs_walk
+		cs_walk.position = Vector3(center.x, base_y + 0.02, center.z)
+		body.add_child(cs_walk)
 
 	# Basketball Court (SW quadrant of park)
 	var bc := Vector3(center.x - 24.0, base_y + 0.05, center.z + 24.0)
@@ -1954,14 +1961,16 @@ func _generate_all_street_props() -> void:
 				_prop_counts["trash_bins"] += 1
 			idx += 1
 
-	# Sunset Boardwalk promenade benches & trash bins sitting cleanly ON top of y=0.72 deck
+	# Sunset Boardwalk promenade benches & trash bins sitting cleanly ON top of y=0.72 deck (clear of pier mouth at z=210)
 	for bz in range(106, 314, 24):
-		var bp := Vector3(343.6, 0.72, float(bz))
-		_get_prop_bucket(bp)["benches"].append(Transform3D(Basis(Vector3.UP, -PI * 0.5), bp))
-		_prop_counts["benches"] += 1
-		var tp := Vector3(341.0, 0.72, float(bz) + 8.0)
-		_get_prop_bucket(tp)["bins"].append(Transform3D(Basis.IDENTITY, tp))
-		_prop_counts["trash_bins"] += 1
+		if absf(float(bz) - 210.0) > 6.5:
+			var bp := Vector3(343.6, 0.72, float(bz))
+			_get_prop_bucket(bp)["benches"].append(Transform3D(Basis(Vector3.UP, -PI * 0.5), bp))
+			_prop_counts["benches"] += 1
+		if absf(float(bz) + 8.0 - 210.0) > 6.5:
+			var tp := Vector3(345.6, 0.72, float(bz) + 8.0)
+			_get_prop_bucket(tp)["bins"].append(Transform3D(Basis.IDENTITY, tp))
+			_prop_counts["trash_bins"] += 1
 
 	# Commercial Port Shipping Containers (stacked 1-high and 2-high in dock rows!)
 	var cont_rows: Array[Vector3] = [

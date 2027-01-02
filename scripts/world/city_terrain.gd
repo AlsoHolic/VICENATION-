@@ -184,10 +184,10 @@ func _build_terrain_mesh_and_collision() -> void:
 
 
 func _sample_terrain_color(x: float, z: float, h: float) -> Color:
-	var c_concrete := Color("#9c968b")
-	var c_old_town := Color("#b2a692")
-	var c_sand := Color("#d2b989")
-	var c_wet_sand := Color("#8e754d")
+	var c_concrete := Color("#807a70")
+	var c_old_town := Color("#9b8f7b")
+	var c_sand := Color("#bc9b64")
+	var c_wet_sand := Color("#826842")
 	var c_turf := Color("#457540")
 	var c_swamp_mud := Color("#353f2c")
 	var c_swamp_moss := Color("#496037")

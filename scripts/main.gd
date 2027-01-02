@@ -103,8 +103,8 @@ func _process(delta: float) -> void:
 	if GameState and GameState.in_menu and menu_camera and menu_camera.is_inside_tree():
 		_menu_orbit_t += delta
 		var ang := _menu_orbit_t * 0.14
-		var cam_pos := Vector3(cos(ang) * 145.0 + 40.0, 44.0 + sin(ang * 0.7) * 8.0, sin(ang) * 145.0 + 20.0)
-		menu_camera.look_at_from_position(cam_pos, Vector3(45.0, 12.0, 20.0), Vector3.UP)
+		var cam_pos := Vector3(cos(ang) * 215.0 + 40.0, 88.0 + sin(ang * 0.7) * 8.0, sin(ang) * 215.0 + 20.0)
+		menu_camera.look_at_from_position(cam_pos, Vector3(30.0, 16.0, 15.0), Vector3.UP)
 
 	if _shot_active:
 		_tick_screenshot_harness(delta)
@@ -460,7 +460,7 @@ func _parse_cli_args() -> void:
 
 func _tick_screenshot_harness(_delta: float) -> void:
 	_shot_timer += 1.0
-	var settle_frames := 6.0
+	var settle_frames := 2.0
 	match _shot_step:
 		0:
 			if _shot_timer >= settle_frames:
@@ -469,6 +469,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				_shot_timer = 0.0
 				menus.close_modal()
 				_start_new_gameplay()
+				player._update_camera(0.8)
 		1:
 			if _shot_timer >= settle_frames:
 				_save_shot("02_downtown_player.png")
@@ -480,6 +481,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				if veh != null:
 					player.enter_vehicle(veh)
 					veh.set_lights(true)
+					player._update_camera(0.8)
 		2:
 			if _shot_timer >= settle_frames:
 				_save_shot("03_sunset_rain_driving.png")
@@ -492,12 +494,20 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				player.rotation.y = -PI * 0.5
 				player._cam_yaw = -PI * 0.5
 				GameState.sync_district_now()
+				player._update_camera(0.8)
 		3:
 			if _shot_timer >= settle_frames:
 				_save_shot("04_beach_boardwalk.png")
 				_shot_step = 4
 				_shot_timer = 0.0
+				# Snap player outside dealer door first so district tag reads accurately inside
+				var dl := CityData.get_shop_layout("dealer")
+				player.global_position = dl.get("doorway_pos", Vector3(252.0, 0.0, -40.0))
+				GameState.sync_district_now()
 				interiors_mgr.enter_shop_door("dealer", player)
+				player.rotation.y = 0.35
+				player._cam_yaw = 0.35
+				player._update_camera(0.8)
 		4:
 			if _shot_timer >= settle_frames:
 				_save_shot("05_shop_interior.png")
@@ -511,6 +521,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				player._cam_yaw = 0.0
 				GameState.sync_district_now()
 				player.trigger_aim(true)
+				player._update_camera(0.8)
 		5:
 			if _shot_timer >= settle_frames:
 				_save_shot("06_touch_aim_downtown.png")
@@ -532,6 +543,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				player.rotation.y = 0.25
 				player._cam_yaw = 0.25
 				GameState.sync_district_now()
+				player._update_camera(0.8)
 		7:
 			if _shot_timer >= settle_frames:
 				_save_shot("08_night_downtown.png")
@@ -541,6 +553,7 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				GameState.set_camera_mode("first_person")
 				player.rotation.y = -0.35
 				player._cam_yaw = -0.35
+				player._update_camera(0.8)
 		8:
 			if _shot_timer >= settle_frames:
 				_save_shot("09_first_person.png")
@@ -551,15 +564,18 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				player.rotation.y = 0.0
 				player._cam_yaw = 0.0
 				GameState.sync_district_now()
+				player._update_camera(0.8)
 		9:
 			if _shot_timer >= settle_frames:
 				_save_shot("10_petrol_station.png")
 				_shot_step = 10
 				_shot_timer = 0.0
-				player.global_position = Vector3(-220.0, CityData.get_drive_height(-220.0, -182.0), -182.0)
+				var park_y := maxf(CityData.get_ground_height(-220.0, -220.0), 0.04) + 0.08
+				player.global_position = Vector3(-220.0, park_y, -182.0)
 				player.rotation.y = 0.0
 				player._cam_yaw = 0.0
 				GameState.sync_district_now()
+				player._update_camera(0.8)
 		10:
 			if _shot_timer >= settle_frames:
 				_save_shot("11_recreation_park.png")

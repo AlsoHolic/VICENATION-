@@ -169,18 +169,18 @@ func _build_material(k: String) -> StandardMaterial3D:
 			_materials["pavement"] = m
 			return m
 		"plaza_stone", "plaza":
-			var mp := _make_pbr_mat("plaza_stone", Color("#b4aa9a"), Color("#8f8678"), "grid", 0.08, 1.8, 0.82, 0.10, 0.02, Vector3(0.42, 0.42, 0.42))
+			var mp := _make_pbr_mat("plaza_stone", Color("#aba498"), Color("#999286"), "grid", 0.035, 1.4, 0.88, 0.06, 0.0, Vector3(0.16, 0.16, 0.16))
 			_materials["plaza_stone"] = mp
 			_materials["plaza"] = mp
 			return mp
 		"concrete", "downtown_concrete", "tower_concrete":
-			var mc := _make_pbr_mat("concrete", Color("#bdb6aa"), Color("#999286"), "panel", 0.07, 1.7, 0.84, 0.10, 0.02, Vector3(0.24, 0.24, 0.24))
+			var mc := _make_pbr_mat("concrete", Color("#b4aea2"), Color("#989286"), "panel", 0.055, 1.6, 0.86, 0.08, 0.01, Vector3(0.20, 0.20, 0.20))
 			_materials["concrete"] = mc
 			_materials["downtown_concrete"] = mc
 			_materials["tower_concrete"] = mc
 			return mc
 		"sand", "beach_sand":
-			return _make_pbr_mat("sand", Color("#d6bf90"), Color("#b89c6a"), "ripple", 0.11, 1.8, 0.92, 0.07, 0.0, Vector3(0.28, 0.28, 0.28))
+			return _make_pbr_mat("sand", Color("#c4a672"), Color("#a68856"), "ripple", 0.09, 1.6, 0.94, 0.06, 0.0, Vector3(0.24, 0.24, 0.24))
 		"grass", "turf":
 			return _make_pbr_mat("grass", Color("#4a7c46"), Color("#305630"), "grain", 0.14, 2.0, 0.92, 0.08, 0.0, Vector3(0.30, 0.30, 0.30))
 		"swamp_mud", "swamp":
