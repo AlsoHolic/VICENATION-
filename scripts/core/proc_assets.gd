@@ -85,7 +85,7 @@ func _ready() -> void:
 		_sfx_3d_players.append(p3d)
 
 
-func _exit_tree() -> void:
+func stop_all_sfx() -> void:
 	for p in _sfx_2d_players:
 		if is_instance_valid(p):
 			p.stop()
@@ -94,6 +94,10 @@ func _exit_tree() -> void:
 		if is_instance_valid(p3):
 			p3.stop()
 			p3.stream = null
+
+
+func _exit_tree() -> void:
+	stop_all_sfx()
 	_sfx_2d_players.clear()
 	_sfx_3d_players.clear()
 	_radio_streams.clear()

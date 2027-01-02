@@ -217,6 +217,11 @@ func _run_all() -> void:
 				(inst as Node).queue_free()
 				await tree.process_frame
 
+	if ProcAssets and ProcAssets.has_method("stop_all_sfx"):
+		ProcAssets.stop_all_sfx()
+	await tree.process_frame
+	await tree.process_frame
+
 	print("=== RESULT: %d PASSED, %d FAILED ===" % [_passes, _failures.size()])
 	for f in _failures:
 		print("  FAILED: ", f)

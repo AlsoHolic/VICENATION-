@@ -1,9 +1,10 @@
 extends Node3D
 
 ## Root coordinator for VICE NATION — Solara Bay (Godot 4.8 Mobile Renderer).
-## Wires world terrain, buildings, interiors, player, starter vehicles & boats,
-## pooled traffic & NPCs, wanted chases, combat, shops, 10 missions, 3 side jobs,
-## radio, HUD, minimap, full map, touch controls, menus, and CLI screenshot harness.
+## Wires buildings BEFORE terrain (so palms respect footprints), interiors, player,
+## starter vehicles & boats, pooled traffic & NPCs, wanted chases, combat, shops,
+## 10 missions, 3 side jobs, radio, dynamic Ambience mixer, HUD, minimap, full map,
+## touch controls, menus, and expanded CLI screenshot harness.
 
 const VehicleControllerScript := preload("res://scripts/vehicles/vehicle_controller.gd")
 const BoatControllerScript := preload("res://scripts/vehicles/boat_controller.gd")
@@ -34,6 +35,8 @@ var touch_controls: TouchControls
 var full_map: FullMapOverlay
 var menus: GameMenus
 
+var _amb_players: Dictionary = {}
+var _amb_accum: float = 0.0
 var _menu_orbit_t: float = 0.0
 var _sim_started: bool = false
 var _shot_dir: String = ""
@@ -43,11 +46,12 @@ var _shot_active: bool = false
 
 
 func _ready() -> void:
-	# Note: Do not pause SceneTree so world background keeps animating cleanly on menu;
-	# individual gameplay scripts check GameState.in_menu / GameState.is_paused.
+	add_to_group("game_main")
+	# Build buildings first so CityData building footprint registry is populated
+	# BEFORE CityTerrain spawns coastal/boulevard palms & broadleaf shade trees.
 	chunk_streamer.set_target(player)
-	city_terrain.build_world(chunk_streamer)
 	building_factory.build_world(chunk_streamer)
+	city_terrain.build_world(chunk_streamer)
 	env_ctrl.set_city_terrain(city_terrain)
 	var wm := city_terrain.get_water_material()
 	if wm != null:
@@ -55,8 +59,10 @@ func _ready() -> void:
 	for fm in city_terrain.get_foliage_materials():
 		env_ctrl.register_foliage_material(fm)
 	chunk_streamer.force_update(player.global_position)
+	_apply_quality_stream_distance(GameState.quality_preset if GameState else "Medium")
 
 	_spawn_starter_vehicles()
+	_setup_ambience_beds()
 	_build_ui_layers()
 	_connect_signals()
 
@@ -68,11 +74,31 @@ func _ready() -> void:
 	_parse_cli_args()
 
 
+func _exit_tree() -> void:
+	for k in _amb_players.keys():
+		var ap: AudioStreamPlayer = _amb_players[k]
+		if is_instance_valid(ap):
+			ap.stop()
+			ap.stream = null
+	_amb_players.clear()
+
+
 func _process(delta: float) -> void:
-	if GameState and not GameState.in_menu and not GameState.is_paused:
-		GameState.sim_time += delta
 	if building_factory and GameState:
 		building_factory.set_sim_time(GameState.sim_time)
+
+	# Auto-clear custom GPS waypoint when player arrives within 14m
+	if GameState and GameState.has_custom_waypoint and not GameState.in_menu and not GameState.is_paused:
+		var ppos := GameState.get_world_player_pos()
+		var d2 := Vector2(ppos.x - GameState.custom_waypoint.x, ppos.z - GameState.custom_waypoint.z).length_squared()
+		if d2 <= 196.0:
+			GameState.clear_waypoint()
+			GameState.notify("GPS Arrived", "Reached your marked destination", "success")
+
+	_amb_accum += delta
+	if _amb_accum >= 0.25:
+		_amb_accum = 0.0
+		_tick_ambience_mix()
 
 	if GameState and GameState.in_menu and menu_camera and menu_camera.is_inside_tree():
 		_menu_orbit_t += delta
@@ -94,7 +120,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	# Quick debug/preview hotkeys: F5 Save, F9 Load, F6 +2h Time, F7 Cycle Weather
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
@@ -112,6 +137,70 @@ func _unhandled_input(event: InputEvent) -> void:
 				GameState.notify("Weather", ws[idx].capitalize(), "info")
 
 
+func _setup_ambience_beds() -> void:
+	var amb_root := Node.new()
+	amb_root.name = "AmbienceController"
+	add_child(amb_root)
+	var bus_name := "Ambience" if AudioServer.get_bus_index("Ambience") >= 0 else "Master"
+	for bed_id in ["amb_city", "amb_wind", "amb_rain", "amb_birds", "amb_interior", "amb_shop"]:
+		var stream := ProcAssets.get_ambient_stream(bed_id)
+		if stream == null:
+			continue
+		var ap := AudioStreamPlayer.new()
+		ap.name = "Bed_" + bed_id
+		ap.stream = stream
+		ap.bus = bus_name
+		ap.volume_db = -80.0
+		amb_root.add_child(ap)
+		ap.play()
+		_amb_players[bed_id] = ap
+
+
+func _tick_ambience_mix() -> void:
+	if _amb_players.is_empty() or not GameState:
+		return
+	var in_int := GameState.in_interior
+	var is_shop := in_int and not GameState.active_shop_id.is_empty() and GameState.active_shop_id != "safehouse"
+	var is_rain := GameState.weather in ["rain", "heavy_rain", "storm"]
+	var is_heavy := GameState.weather in ["heavy_rain", "storm"]
+	var is_day := GameState.time_of_day >= 6.0 and GameState.time_of_day <= 18.5
+	var ppos := GameState.get_world_player_pos()
+	var near_coast := ppos.x > 260.0 or ppos.z > 420.0
+
+	var targets := {
+		"amb_city": 0.0 if in_int else (0.28 if near_coast else 0.55),
+		"amb_wind": 0.0 if in_int else (0.58 if near_coast or GameState.weather == "wind" or is_heavy else 0.22),
+		"amb_rain": (0.14 if is_rain else 0.0) if in_int else (0.85 if is_heavy else (0.55 if is_rain else 0.0)),
+		"amb_birds": 0.0 if (in_int or is_rain or not is_day) else 0.34,
+		"amb_interior": 0.45 if in_int else 0.0,
+		"amb_shop": 0.36 if is_shop else 0.0,
+	}
+	if GameState.in_menu:
+		targets = {"amb_city": 0.22, "amb_wind": 0.30, "amb_rain": 0.0, "amb_birds": 0.18, "amb_interior": 0.0, "amb_shop": 0.0}
+
+	for bed_id in targets.keys():
+		if not _amb_players.has(bed_id):
+			continue
+		var ap: AudioStreamPlayer = _amb_players[bed_id]
+		if not is_instance_valid(ap):
+			continue
+		var gain := clampf(float(targets[bed_id]), 0.0, 1.0)
+		var db := -80.0 if gain <= 0.01 else linear_to_db(gain * 0.45)
+		ap.volume_db = lerpf(ap.volume_db, db, 0.35)
+
+
+func _apply_quality_stream_distance(preset: String) -> void:
+	if not chunk_streamer:
+		return
+	var dist := 640.0
+	match preset:
+		"Low": dist = 420.0
+		"Medium": dist = 640.0
+		"High": dist = 820.0
+		"Ultra": dist = 1050.0
+	chunk_streamer.set_draw_distance(dist)
+
+
 func _spawn_starter_vehicles() -> void:
 	var lineup := [
 		{"type": "sedan", "x": 34.0, "z": 16.0, "yaw": 0.0, "col": Color("#7c8f9e")},
@@ -124,7 +213,6 @@ func _spawn_starter_vehicles() -> void:
 	for item in lineup:
 		_spawn_vehicle(String(item["type"]), Vector3(float(item["x"]), 0.0, float(item["z"])), float(item["yaw"]), item["col"])
 
-	# Two moored boats: Bayview Marina & Coral Beach surf
 	_spawn_vehicle("boat", Vector3(244.0, CityData.WATER_Y, 540.0), PI, Color("#f0ece4"))
 	_spawn_vehicle("boat", Vector3(384.0, CityData.WATER_Y, 120.0), -PI * 0.5, Color("#e0a458"))
 
@@ -187,6 +275,7 @@ func _connect_signals() -> void:
 		var spawned := _spawn_vehicle(vtype, pos, yaw, col)
 		GameState.active_vehicle_ref = spawned
 	)
+	GameState.quality_changed.connect(_apply_quality_stream_distance)
 
 	hud.map_requested.connect(func() -> void:
 		if full_map:
@@ -235,6 +324,14 @@ func _connect_signals() -> void:
 	menus.play_requested.connect(_start_new_gameplay)
 	menus.continue_requested.connect(_load_and_resume)
 	menus.quit_to_menu_requested.connect(func() -> void:
+		if mission_mgr:
+			mission_mgr.cancel_mission()
+		if job_mgr:
+			job_mgr.cancel_job()
+		if wanted_sys:
+			wanted_sys.clear_wanted()
+		if GameState:
+			GameState.is_aiming = false
 		if menu_camera:
 			menu_camera.make_current()
 	)
@@ -245,7 +342,7 @@ func _connect_signals() -> void:
 		job_mgr.start_job(jtype)
 	)
 
-	# Wire TouchControls to Player & Vehicle/Radio
+	# Wire TouchControls (single-owner)
 	touch_controls.jump_pressed.connect(func() -> void:
 		if player:
 			player.trigger_jump()
@@ -274,6 +371,23 @@ func _connect_signals() -> void:
 		if player:
 			player.trigger_sprint(active)
 	)
+	touch_controls.reload_pressed.connect(func() -> void:
+		if player and player.has_method("_try_reload"):
+			player.call("_try_reload")
+	)
+	touch_controls.heal_pressed.connect(func() -> void:
+		if player and player.has_method("trigger_heal"):
+			player.call("trigger_heal")
+	)
+	touch_controls.camera_mode_pressed.connect(func() -> void:
+		if GameState:
+			var mode := GameState.toggle_camera_mode()
+			GameState.notify("Camera", "First Person" if mode == "first_person" else "Third Person", "info")
+	)
+	touch_controls.lights_toggled.connect(func() -> void:
+		if GameState and is_instance_valid(GameState.current_vehicle) and GameState.current_vehicle.has_method("toggle_lights"):
+			GameState.current_vehicle.call("toggle_lights")
+	)
 	touch_controls.enter_vehicle_pressed.connect(func() -> void:
 		if player and player.has_method("_try_toggle_vehicle"):
 			player.call("_try_toggle_vehicle")
@@ -291,9 +405,8 @@ func _connect_signals() -> void:
 			radio_sys.cycle_station()
 	)
 	touch_controls.horn_pressed.connect(func() -> void:
-		if GameState and is_instance_valid(GameState.current_vehicle):
-			if GameState.current_vehicle.has_method("honk_horn"):
-				GameState.current_vehicle.call("honk_horn")
+		if GameState and is_instance_valid(GameState.current_vehicle) and GameState.current_vehicle.has_method("honk_horn"):
+			GameState.current_vehicle.call("honk_horn")
 	)
 
 
@@ -301,7 +414,7 @@ func _start_new_gameplay() -> void:
 	_begin_simulation()
 	if not mission_mgr.is_mission_active():
 		mission_mgr.start_mission(0)
-	GameState.notify("Welcome to Solara Bay", "Explore 11 districts, shops, vehicles & 10 missions!", "info")
+	GameState.notify("Welcome to Solara Bay", "Explore 11 districts, 9 venues, vehicles & 10 missions!", "info")
 
 
 func _load_and_resume() -> void:
@@ -309,10 +422,12 @@ func _load_and_resume() -> void:
 		if is_instance_valid(player):
 			player.respawn(GameState.player_pos)
 			player.rotation.y = GameState.player_yaw
+		if menus:
+			menus.close_modal()
 		_begin_simulation()
 		GameState.notify("Save Loaded", "Welcome back to Solara Bay", "success")
 	else:
-		_start_new_gameplay()
+		GameState.notify("Load Failed", "Could not read save file", "warning")
 
 
 func _begin_simulation() -> void:
@@ -345,16 +460,17 @@ func _parse_cli_args() -> void:
 
 func _tick_screenshot_harness(_delta: float) -> void:
 	_shot_timer += 1.0
+	var settle_frames := 6.0
 	match _shot_step:
 		0:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("01_main_menu.png")
 				_shot_step = 1
 				_shot_timer = 0.0
 				menus.close_modal()
 				_start_new_gameplay()
 		1:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("02_downtown_player.png")
 				_shot_step = 2
 				_shot_timer = 0.0
@@ -365,24 +481,25 @@ func _tick_screenshot_harness(_delta: float) -> void:
 					player.enter_vehicle(veh)
 					veh.set_lights(true)
 		2:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("03_sunset_rain_driving.png")
 				_shot_step = 3
 				_shot_timer = 0.0
 				player.exit_vehicle()
 				GameState.set_time(15.2)
 				GameState.set_weather("clear")
-				player.global_position = Vector3(336.0, CityData.get_drive_height(336.0, 210.0), 210.0)
+				player.global_position = Vector3(332.0, CityData.get_drive_height(332.0, 210.0), 210.0)
 				player.rotation.y = -PI * 0.5
+				player._cam_yaw = -PI * 0.5
 				GameState.sync_district_now()
 		3:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("04_beach_boardwalk.png")
 				_shot_step = 4
 				_shot_timer = 0.0
 				interiors_mgr.enter_shop_door("dealer", player)
 		4:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("05_shop_interior.png")
 				_shot_step = 5
 				_shot_timer = 0.0
@@ -391,18 +508,61 @@ func _tick_screenshot_harness(_delta: float) -> void:
 				GameState.emit_settings()
 				player.global_position = Vector3(24.0, CityData.get_drive_height(24.0, 24.0), 24.0)
 				player.rotation.y = 0.0
+				player._cam_yaw = 0.0
 				GameState.sync_district_now()
 				player.trigger_aim(true)
 		5:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("06_touch_aim_downtown.png")
 				_shot_step = 6
 				_shot_timer = 0.0
 				player.trigger_aim(false)
+				GameState.touch_enabled = false
+				GameState.emit_settings()
 				full_map.open()
 		6:
-			if _shot_timer >= 2.0:
+			if _shot_timer >= settle_frames:
 				_save_shot("07_full_map.png")
+				_shot_step = 7
+				_shot_timer = 0.0
+				full_map.close()
+				GameState.set_time(22.5)
+				GameState.set_weather("clear")
+				player.global_position = Vector3(24.0, CityData.get_drive_height(24.0, 24.0), 24.0)
+				player.rotation.y = 0.25
+				player._cam_yaw = 0.25
+				GameState.sync_district_now()
+		7:
+			if _shot_timer >= settle_frames:
+				_save_shot("08_night_downtown.png")
+				_shot_step = 8
+				_shot_timer = 0.0
+				GameState.set_time(14.5)
+				GameState.set_camera_mode("first_person")
+				player.rotation.y = -0.35
+				player._cam_yaw = -0.35
+		8:
+			if _shot_timer >= settle_frames:
+				_save_shot("09_first_person.png")
+				_shot_step = 9
+				_shot_timer = 0.0
+				GameState.set_camera_mode("third_person")
+				player.global_position = Vector3(182.0, CityData.get_drive_height(182.0, -214.0), -214.0)
+				player.rotation.y = 0.0
+				player._cam_yaw = 0.0
+				GameState.sync_district_now()
+		9:
+			if _shot_timer >= settle_frames:
+				_save_shot("10_petrol_station.png")
+				_shot_step = 10
+				_shot_timer = 0.0
+				player.global_position = Vector3(-220.0, CityData.get_drive_height(-220.0, -182.0), -182.0)
+				player.rotation.y = 0.0
+				player._cam_yaw = 0.0
+				GameState.sync_district_now()
+		10:
+			if _shot_timer >= settle_frames:
+				_save_shot("11_recreation_park.png")
 				_shot_active = false
 				print("SMOKE_SCREENSHOTS_COMPLETE dir=", _shot_dir)
 				get_tree().quit(0)

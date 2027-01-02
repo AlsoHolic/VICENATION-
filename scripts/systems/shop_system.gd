@@ -79,15 +79,16 @@ func buy_item(shop_id: String, item_id: String) -> Dictionary:
 				var wid := String(item.get("weapon_id", resolved_id)).to_lower()
 				if not CityData.WEAPONS.has(wid):
 					return _finish_purchase(sid, iid, false, "Unknown weapon: %s" % wid)
-				if not GameState.spend_money(price):
-					return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
-				var ammo_amt := int(item.get("ammo", CityData.WEAPONS[wid].get("ammo_pack", 24)))
 				var already := GameState.owned_weapons.has(wid)
+				var charge := mini(price, 220) if already else price
+				if not GameState.spend_money(charge):
+					return _finish_purchase(sid, iid, false, "Need $%d for %s" % [charge, item_name])
+				var ammo_amt := int(item.get("ammo", CityData.WEAPONS[wid].get("ammo_pack", 24)))
 				GameState.give_weapon(wid, ammo_amt)
 				GameState.equip_weapon(wid)
 				_sync_player_rig()
 				ProcAssets.play_sfx("buy")
-				var msg := "Added +%d ammo for %s" % [ammo_amt, CityData.WEAPONS[wid]["name"]] if already else "Bought & equipped %s (+%d ammo)" % [CityData.WEAPONS[wid]["name"], ammo_amt]
+				var msg := "Added +%d ammo for %s ($%d)" % [ammo_amt, CityData.WEAPONS[wid]["name"], charge] if already else "Bought & equipped %s (+%d ammo)" % [CityData.WEAPONS[wid]["name"], ammo_amt]
 				return _finish_purchase(sid, iid, true, msg)
 
 			if resolved_id == "ammo_pack" or resolved_id == "ammo":
@@ -160,36 +161,43 @@ func buy_item(shop_id: String, item_id: String) -> Dictionary:
 			var vtype := String(item.get("vehicle_type", iid_low)).to_lower()
 			if not CityData.VEHICLE_SPECS.has(vtype):
 				return _finish_purchase(sid, iid, false, "Unknown vehicle class: %s" % vtype)
-			if not GameState.spend_money(price):
-				return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
-			if not GameState.owned_vehicles.has(vtype):
+			var already_owned := GameState.owned_vehicles.has(vtype)
+			if not already_owned:
+				if not GameState.spend_money(price):
+					return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
 				GameState.owned_vehicles.append(vtype)
-			GameState.vehicles_changed.emit()
+				GameState.vehicles_changed.emit()
 
 			var spawn_pos := Vector3.ZERO
 			var spawn_yaw := 0.0
 			var v_color := _default_vehicle_color(vtype)
 			if vtype == "boat":
-				var bx := 244.0 + float(_boat_spawn_slot % 3) * 11.0
+				var bx := 244.0 + float(_boat_spawn_slot % 4) * 10.5
 				_boat_spawn_slot += 1
 				spawn_pos = Vector3(bx, CityData.WATER_Y, 540.0)
 				spawn_yaw = PI
 			else:
-				var dz := -40.0 + float(_dealer_spawn_slot % 3) * 7.5
+				var col_idx := _dealer_spawn_slot % 2
+				var row_idx := (_dealer_spawn_slot / 2) % 3
 				_dealer_spawn_slot += 1
-				spawn_pos = Vector3(270.0, CityData.get_drive_height(270.0, dz), dz)
+				var dx := 268.0 + float(col_idx) * 4.6
+				var dz := -48.0 + float(row_idx) * 8.0
+				spawn_pos = Vector3(dx, CityData.get_drive_height(dx, dz), dz)
 				spawn_yaw = 0.0
 
 			GameState.vehicle_spawn_requested.emit(vtype, spawn_pos, spawn_yaw, v_color)
 			ProcAssets.play_sfx("buy")
 			var loc_note := "Bayview Marina slip" if vtype == "boat" else "Solara Auto Gallery curb"
-			return _finish_purchase(sid, iid, true, "Delivered %s to %s" % [item_name, loc_note])
+			var dmsg := "Delivered owned %s to %s" % [item_name, loc_note] if already_owned else "Delivered %s to %s" % [item_name, loc_note]
+			return _finish_purchase(sid, iid, true, dmsg)
 
 		"garage":
 			var g_id := String(item.get("id", iid_low)).to_lower()
 			var target := _find_target_vehicle()
 			if target == null:
 				return _finish_purchase(sid, iid, false, "Park a vehicle outside Bayline Customs first")
+			if (g_id == "turbo_tune" or g_id == "turbo") and target.get("has_turbo") == true:
+				return _finish_purchase(sid, iid, false, "Twin-Scroll Turbo is already installed!")
 			if not GameState.spend_money(price):
 				return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
 			if g_id == "repair_full" or g_id == "repair":
@@ -218,6 +226,34 @@ func buy_item(shop_id: String, item_id: String) -> Dictionary:
 			GameState.inventory_changed.emit()
 			ProcAssets.play_sfx("buy")
 			return _finish_purchase(sid, iid, true, "Bought %s (x%d)" % [item_name, int(GameState.inventory[inv_id])])
+
+		"petrol_station":
+			if item.has("fuel_amount"):
+				var target_v := _find_target_vehicle()
+				if target_v == null:
+					return _finish_purchase(sid, iid, false, "Pull a vehicle into Solara Fuel first")
+				var fcur: Variant = target_v.get("fuel")
+				var fcap: Variant = target_v.get("fuel_cap")
+				if fcur != null and fcap != null and float(fcur) >= float(fcap) - 0.5:
+					return _finish_purchase(sid, iid, false, "Fuel tank is already full")
+				if not GameState.spend_money(price):
+					return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
+				var amt := float(item.get("fuel_amount", 100.0))
+				if target_v.has_method("refuel"):
+					target_v.call("refuel", amt)
+				elif fcur != null and fcap != null:
+					target_v.set("fuel", minf(float(fcap), float(fcur) + amt))
+				ProcAssets.play_sfx("purchase_ok")
+				return _finish_purchase(sid, iid, true, "Refueled vehicle (+%dL)" % int(amt))
+			elif item.has("inv_id"):
+				var p_inv := String(item["inv_id"]).to_lower()
+				if not GameState.spend_money(price):
+					return _finish_purchase(sid, iid, false, "Need $%d for %s" % [price, item_name])
+				GameState.inventory[p_inv] = int(GameState.inventory.get(p_inv, 0)) + 1
+				GameState.inventory_changed.emit()
+				ProcAssets.play_sfx("purchase_ok")
+				return _finish_purchase(sid, iid, true, "Bought %s (x%d)" % [item_name, int(GameState.inventory[p_inv])])
+			return _finish_purchase(sid, iid, false, "Unsupported station item: %s" % iid)
 
 		"safehouse":
 			var sh_id := String(item.get("id", iid_low)).to_lower()

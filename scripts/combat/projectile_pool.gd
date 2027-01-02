@@ -291,10 +291,15 @@ func fire_projectile(
 		if ProcAssets:
 			ProcAssets.play_sfx("splash", hit_pos, -6.0)
 
-	# 5. Alert nearby NPCs & report shooting crime when player fires
+	# 5. Alert nearby NPCs & report shooting crime when witnessed (exempt mission enemies)
 	if shooter_tag == "player":
 		_alert_world_gunshot(origin, shooter_tag)
-		if tree != null:
+		var hit_mission_enemy := false
+		if hit_collider is Node:
+			var hn := hit_collider as Node
+			if hn.is_in_group("mission_enemies") or hn.get_meta("mission_enemy", false):
+				hit_mission_enemy = true
+		if not hit_mission_enemy and _has_gunshot_witness(origin, tree) and tree != null:
 			var ws := tree.get_first_node_in_group("wanted_system")
 			if ws and ws.has_method("report_crime"):
 				ws.call("report_crime", "shooting", origin)
@@ -307,6 +312,24 @@ func fire_projectile(
 		"target_type": target_type,
 		"distance": best_t,
 	}
+
+
+func _has_gunshot_witness(origin: Vector3, tree: SceneTree) -> bool:
+	if tree == null:
+		return false
+	for grp in ["police", "police_vehicles", "npcs"]:
+		for w_var in tree.get_nodes_in_group(grp):
+			if not is_instance_valid(w_var) or not (w_var is Node3D):
+				continue
+			var w := w_var as Node3D
+			if not w.visible or w.get("is_dead") == true:
+				continue
+			if w.is_in_group("mission_enemies") or w.get_meta("mission_enemy", false):
+				continue
+			var radius := 75.0 if grp != "npcs" else 52.0
+			if w.global_position.distance_squared_to(origin) <= radius * radius:
+				return true
+	return false
 
 
 func spawn_tracer(start_pos: Vector3, end_pos: Vector3, speed: float = 120.0, color: Color = Color("#ffe38f")) -> void:

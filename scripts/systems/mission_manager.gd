@@ -144,6 +144,7 @@ func _process(delta: float) -> void:
 	_animate_markers(delta)
 
 	if not _active:
+		_update_world_portal()
 		return
 	if GameState and (GameState.in_menu or GameState.is_paused or GameState.is_dead):
 		return
@@ -356,7 +357,7 @@ func _setup_mission_stage_0(idx: int) -> void:
 			_objective_text = "Intercept & disable the Vega courier truck on Coastal Highway (100%)"
 
 		7: # Suburban Safe: Meet Elena Cruz in Palms Suburbs & make branching dialogue choice
-			var pos := Vector3(-220.0, CityData.get_drive_height(-220.0, -120.0), -120.0)
+			var pos := CityData.get_safe_offroad_pos(-220.0, -120.0)
 			_marker_pos = pos
 			_objective_text = "Meet Elena Cruz in Palms Suburbs"
 			_spawn_friendly_npc("Elena Cruz", pos + Vector3(-1.5, 0.0, -1.5), 0.3, "cami", "resort", "Bob")
@@ -374,7 +375,7 @@ func _setup_mission_stage_0(idx: int) -> void:
 				_objective_text = "Board the moored speedboat at Outer Cay north cove"
 
 		9: # Solara Reckoning: Storm Downtown Vega Tower plaza, defeat Victor Vega's guards, claim $15,000
-			var plaza := Vector3(80.0, CityData.get_drive_height(80.0, -120.0), -120.0)
+			var plaza := CityData.get_safe_offroad_pos(54.0, -96.0)
 			_marker_pos = plaza
 			_objective_text = "Storm Downtown Vega Tower Plaza & defeat Victor Vega's squad"
 			_spawn_enemy(plaza + Vector3(-5.0, 0.0, 4.0), "gang_redline", "smg", 85.0, false)
@@ -481,6 +482,10 @@ func _evaluate_mission_logic(_delta: float) -> void:
 		5: # Bridge Blockade
 			if _stage == 0:
 				if GameState.in_vehicle and p_pos.distance_to(_marker_pos) <= 20.0:
+					if not _is_player_in_sports_car():
+						_objective_text = "Board the Dorado GT Sports Car (must drive a sports car)!"
+						_sync_mission_state()
+						return
 					_stage = 1
 					_timer = 55.0
 					_bridge_cp_idx = 0
@@ -537,7 +542,7 @@ func _evaluate_mission_logic(_delta: float) -> void:
 
 		8: # Marina Escape
 			if _stage == 0:
-				if _is_player_on_boat() or (GameState.in_vehicle and p_pos.distance_to(_marker_pos) <= 22.0):
+				if _is_player_on_boat():
 					_stage = 1
 					_marker_pos = Vector3(382.0, CityData.WATER_Y + 0.5, 120.0)
 					_objective_text = "Pilot speedboat back to Coral Beach evading 3-star heat!"
@@ -546,6 +551,14 @@ func _evaluate_mission_logic(_delta: float) -> void:
 					GameState.set_wanted(3, true)
 					GameState.notify("Harbor Pursuit!", "3-Star patrol alerted — race north to Coral Beach!", "warning")
 			elif _stage == 1 and p_pos.distance_to(_marker_pos) <= 18.0:
+				if not _is_player_on_boat():
+					_objective_text = "Return to your speedboat to reach Coral Beach!"
+					_sync_mission_state()
+					return
+				if GameState.wanted_stars > 0 and _nearest_cop_dist(p_pos) < 110.0:
+					_objective_text = "Shake Solara PD patrol (>110m away) before docking!"
+					_sync_mission_state()
+					return
 				GameState.set_wanted(0, false)
 				complete_mission()
 
@@ -775,6 +788,7 @@ func _spawn_enemy(pos: Vector3, role: String, weapon: String, hp: float, is_boss
 	body.add_to_group("mission_enemies")
 	body.add_to_group("damageable")
 	body.add_to_group("npcs")
+	body.set_meta("mission_enemy", true)
 	_actors_root.add_child(body)
 	body.global_position = pos
 
@@ -919,6 +933,7 @@ func _spawn_courier_truck(pos: Vector3) -> void:
 
 	body.add_to_group("mission_enemies")
 	body.add_to_group("damageable")
+	body.set_meta("mission_enemy", true)
 	_actors_root.add_child(body)
 	body.global_position = pos
 
@@ -953,10 +968,58 @@ func _is_player_on_boat() -> bool:
 	return vt == "boat" or GameState.current_vehicle.is_in_group("boats")
 
 
+func _is_player_in_sports_car() -> bool:
+	if not GameState.in_vehicle or not is_instance_valid(GameState.current_vehicle):
+		return false
+	return String(GameState.current_vehicle.get("vehicle_type")).to_lower() == "sports"
+
+
+func _nearest_cop_dist(p_pos: Vector3) -> float:
+	var best := 9999.0
+	if get_tree() == null:
+		return best
+	for grp in ["police", "police_vehicles"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			if is_instance_valid(n) and n is Node3D and (n as Node3D).visible and n.get("is_dead") != true:
+				best = minf(best, (n as Node3D).global_position.distance_to(p_pos))
+	return best
+
+
+func get_portal_pos(idx: int) -> Vector3:
+	match clampi(idx, 0, MISSIONS.size() - 1):
+		0: return CityData.get_safe_offroad_pos(24.0, 48.0)
+		1: return CityData.get_safe_offroad_pos(324.0, 210.0)
+		2: return CityData.get_safe_offroad_pos(-132.0, 180.0)
+		3: return CityData.get_safe_offroad_pos(-320.0, 280.0)
+		4: return CityData.get_safe_offroad_pos(-40.0, 452.0)
+		5: return CityData.get_safe_offroad_pos(80.0, 444.0)
+		6: return CityData.get_safe_offroad_pos(268.0, -280.0)
+		7: return CityData.get_safe_offroad_pos(-220.0, -120.0)
+		8: return Vector3(160.0, CityData.WATER_Y + 0.5, 616.0)
+		_: return CityData.get_safe_offroad_pos(54.0, -96.0)
+
+
+func _update_world_portal() -> void:
+	if _marker_root == null:
+		return
+	if GameState == null or GameState.in_menu or GameState.is_paused or GameState.in_interior:
+		_marker_root.visible = false
+		return
+	var next_idx := clampi(GameState.mission_index, 0, MISSIONS.size() - 1)
+	var portal_p := get_portal_pos(next_idx)
+	_marker_root.visible = true
+	_marker_root.global_position = portal_p
+	if _secondary_root != null:
+		_secondary_root.visible = false
+	var p_pos := _get_player_pos()
+	if p_pos.distance_to(portal_p) <= 4.5:
+		start_mission(next_idx)
+
+
 func _get_player_pos() -> Vector3:
-	if GameState and is_instance_valid(GameState.player_ref):
-		return GameState.player_ref.global_position
-	return GameState.player_pos
+	if GameState:
+		return GameState.get_world_player_pos()
+	return Vector3.ZERO
 
 
 func _build_markers() -> void:

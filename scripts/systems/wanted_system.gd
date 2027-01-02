@@ -303,10 +303,8 @@ func _compute_stars_from_heat(h: float) -> int:
 
 
 func _get_player_pos() -> Vector3:
-	if GameState and is_instance_valid(GameState.player_ref):
-		return GameState.player_ref.global_position
 	if GameState:
-		return GameState.player_pos
+		return GameState.get_world_player_pos()
 	return Vector3.ZERO
 
 

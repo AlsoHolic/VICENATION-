@@ -196,7 +196,7 @@ func _setup_delivery() -> void:
 	_route.append(start_depot)
 	for i in range(3):
 		var d: Vector3 = pool[i]
-		_route.append(Vector3(d.x, CityData.get_drive_height(d.x, d.z), d.z))
+		_route.append(CityData.get_safe_offroad_pos(d.x, d.z))
 
 	_stage = 0 # 0: collect parcels at Market/Port depot, 1..3: drop parcels
 	_step = 0
@@ -256,14 +256,14 @@ func _setup_taxi() -> void:
 	var pick: Vector3 = candidates[mini(1, candidates.size() - 1)]
 	if candidates[0].distance_to(p_pos) >= 25.0:
 		pick = candidates[0]
-	_taxi_pickup = Vector3(pick.x, CityData.get_drive_height(pick.x, pick.z), pick.z)
+	_taxi_pickup = CityData.get_safe_offroad_pos(pick.x, pick.z)
 
 	var drop_cands: Array[Vector3] = []
 	for pt in TAXI_POINTS:
 		if pt.distance_to(_taxi_pickup) >= 220.0:
 			drop_cands.append(pt)
 	var drop_raw: Vector3 = drop_cands[randi() % drop_cands.size()] if not drop_cands.is_empty() else candidates[candidates.size() - 1]
-	_taxi_dropoff = Vector3(drop_raw.x, CityData.get_drive_height(drop_raw.x, drop_raw.z), drop_raw.z)
+	_taxi_dropoff = CityData.get_safe_offroad_pos(drop_raw.x, drop_raw.z)
 
 	_stage = 0
 	_step = 0
@@ -271,7 +271,7 @@ func _setup_taxi() -> void:
 	_max_timer = 65.0
 	_timer = 65.0
 	_marker_pos = _taxi_pickup
-	_spawn_taxi_passenger(_taxi_pickup + Vector3(2.2, 0.0, 0.0))
+	_spawn_taxi_passenger(_taxi_pickup + Vector3(1.8, 0.0, 0.0))
 	var dist_name := String(CityData.get_district(_taxi_pickup.x, _taxi_pickup.z).get("name", "Roadside"))
 	_objective_text = "Pick up passenger at %s (Drive up in vehicle)" % dist_name
 

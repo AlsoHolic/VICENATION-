@@ -88,6 +88,8 @@ var _veh_exit_guard: bool = false
 # Audio / prompt timers
 var _step_timer: float = 0.0
 var _prompt_timer: float = 0.0
+var _prev_on_floor: bool = true
+var _touch_crouch_synced: bool = false
 
 
 func _ready() -> void:
@@ -196,6 +198,20 @@ func trigger_interact() -> void:
 	_do_interact()
 
 
+func trigger_heal() -> void:
+	if GameState and (GameState.in_menu or GameState.is_paused or GameState.is_dead):
+		return
+	var ss := get_tree().get_first_node_in_group("shop_system") if get_tree() else null
+	if ss == null or not ss.has_method("use_inventory_item"):
+		return
+	if int(GameState.inventory.get("medkit", 0)) > 0:
+		ss.call("use_inventory_item", "medkit")
+	elif int(GameState.inventory.get("snacks", 0)) > 0:
+		ss.call("use_inventory_item", "snacks")
+	elif GameState:
+		GameState.notify("No Healing Items", "Visit Coral Market for Medkits", "info")
+
+
 func take_damage(amount: float, hit_dir: Vector3 = Vector3.BACK) -> void:
 	if amount <= 0.0 or (GameState and GameState.is_dead):
 		return
@@ -218,14 +234,17 @@ func respawn(pos: Vector3 = CityData.SPAWN_POS) -> void:
 	_is_swimming = false
 	_is_aiming = false
 	_dead_timer = 0.0
+	_cam_yaw = rotation.y
 	if col_shape:
 		col_shape.disabled = false
 	if GameState:
+		GameState.is_aiming = false
 		GameState.heal_player(GameState.max_health)
 		GameState.stamina = GameState.max_stamina
 		GameState.stamina_changed.emit(GameState.stamina, GameState.max_stamina)
 	if rig:
 		rig.visible = true
+		rig.set_head_visible(GameState == null or GameState.camera_mode != "first_person")
 		rig.reset_pose()
 
 
@@ -250,6 +269,8 @@ func enter_vehicle(veh: Node) -> void:
 
 	if col_shape:
 		col_shape.disabled = true
+	if spring_arm and veh is CollisionObject3D:
+		spring_arm.add_excluded_object((veh as CollisionObject3D).get_rid())
 
 	var vtype := String(veh.get("vehicle_type")) if veh.get("vehicle_type") != null else ""
 	var open_seat := (vtype == "bike" or vtype == "boat")
@@ -260,6 +281,7 @@ func enter_vehicle(veh: Node) -> void:
 			rig.update_pose(0.02, "drive", 0.0, 0.0, "fists")
 
 	if GameState:
+		GameState.is_aiming = false
 		GameState.enter_vehicle_state(veh)
 
 	if veh.has_method("enter_driver"):
@@ -280,6 +302,8 @@ func exit_vehicle() -> void:
 	var veh := _current_vehicle
 	_in_vehicle = false
 	_current_vehicle = null
+	if spring_arm and is_instance_valid(veh) and veh is CollisionObject3D:
+		spring_arm.remove_excluded_object((veh as CollisionObject3D).get_rid())
 
 	if is_instance_valid(veh) and veh.has_method("exit_driver"):
 		var drv: Variant = veh.get("driver")
@@ -295,9 +319,9 @@ func exit_vehicle() -> void:
 		var chosen := left_cand
 		if CityData.is_water(left_cand.x, left_cand.z) and not CityData.is_water(right_cand.x, right_cand.z):
 			chosen = right_cand
-		elif _has_blocking_wall(left_cand) and not _has_blocking_wall(right_cand):
+		elif _has_blocking_wall(left_cand, veh) and not _has_blocking_wall(right_cand, veh):
 			chosen = right_cand
-		elif _has_blocking_wall(left_cand) and _has_blocking_wall(right_cand):
+		elif _has_blocking_wall(left_cand, veh) and _has_blocking_wall(right_cand, veh):
 			chosen = back_cand
 		var gy := CityData.get_drive_height(chosen.x, chosen.z)
 		if CityData.is_water(chosen.x, chosen.z):
@@ -314,6 +338,7 @@ func exit_vehicle() -> void:
 		rig.visible = true
 		rig.position = Vector3.ZERO
 		rig.rotation = Vector3.ZERO
+		rig.set_head_visible(GameState == null or GameState.camera_mode != "first_person")
 		rig.set_weapon_visual(GameState.active_weapon if GameState else "fists")
 		rig.reset_pose()
 
@@ -326,6 +351,14 @@ func exit_vehicle() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if GameState and (GameState.in_menu or GameState.is_paused):
 		return
+
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_V and GameState:
+			var next_mode := GameState.toggle_camera_mode()
+			GameState.notify("Camera", "First Person" if next_mode == "first_person" else "Third Person", "info")
+			get_viewport().set_input_as_handled()
+			return
 
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -377,7 +410,11 @@ func _physics_process(delta: float) -> void:
 		if rig:
 			rig.update_pose(safe_dt, "dead", 0.0, 0.0, GameState.active_weapon)
 		_update_camera(safe_dt)
-		if _dead_timer >= 3.6 and not _in_vehicle:
+		if _dead_timer >= 3.2 and not _in_vehicle:
+			var fee := mini(GameState.money, 250)
+			if fee > 0:
+				GameState.spend_money(fee)
+			GameState.notify("Hospital Release", "Treated at Solara General (-$%d)" % fee if fee > 0 else "Treated at Solara General", "warning")
 			respawn(CityData.SPAWN_POS)
 		return
 
@@ -404,15 +441,19 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("reload"):
 		_try_reload()
 
-	var attack_held := Input.is_action_pressed("attack") or _touch_shoot_held
+	# Block emulated mouse clicks from firing when TouchControls overlay owns touch input.
+	var allow_desktop_fire := not (GameState and GameState.touch_enabled)
+	var attack_held := (allow_desktop_fire and Input.is_action_pressed("attack")) or _touch_shoot_held
 	if attack_held and not _prev_attack_held:
 		_semi_auto_shot_pending = true
 	_prev_attack_held = attack_held
 
-	var want_aim := (Input.is_action_pressed("aim") or _touch_aim_held) and not _is_swimming and not _is_climbing
+	var want_aim := ((allow_desktop_fire and Input.is_action_pressed("aim")) or _touch_aim_held) and not _is_swimming and not _is_climbing
 	if GameState and GameState.active_weapon == "fists":
 		want_aim = false
 	_is_aiming = want_aim
+	if GameState:
+		GameState.is_aiming = _is_aiming
 
 	# Update mantle / climbing state
 	if _is_climbing:
@@ -438,6 +479,8 @@ func _physics_process(delta: float) -> void:
 				velocity.y = JUMP_VELOCITY
 				_coyote_timer = 0.0
 				jumped_now = true
+				if ProcAssets:
+					ProcAssets.play_sfx("jump", global_position, -4.0)
 
 	# Compute movement wish vector relative to camera yaw
 	var raw_move := _read_move_input()
@@ -549,6 +592,13 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	# Landing SFX & surface-matched footsteps
+	var on_floor_now := is_on_floor()
+	if on_floor_now and not _prev_on_floor and not _is_swimming and ProcAssets:
+		ProcAssets.play_sfx("land", global_position, -4.5)
+	_prev_on_floor = on_floor_now
+	_tick_footsteps(safe_dt, on_floor_now)
+
 	# Safety floor rescue if test scene lacks terrain StaticBody3D
 	if not GameState or not GameState.in_interior:
 		var safe_gh := CityData.get_drive_height(global_position.x, global_position.z)
@@ -556,11 +606,44 @@ func _physics_process(delta: float) -> void:
 			global_position.y = safe_gh
 			velocity.y = 0.0
 
+	# Sync toggle state back to TouchControls if active
+	var tc_sync := get_tree().get_first_node_in_group("touch_controls")
+	if tc_sync != null and tc_sync.has_method("sync_toggles"):
+		tc_sync.call("sync_toggles", _is_aiming, _is_sprinting, _is_crouching)
+
 	# Update procedural HumanRig pose
 	_update_rig_animation(safe_dt, is_firing_now)
 	_update_camera(safe_dt)
 	_update_aim_light()
 	_update_context_prompt(safe_dt)
+
+
+func _tick_footsteps(dt: float, on_floor_now: bool) -> void:
+	if not on_floor_now or _is_swimming or _in_vehicle or _is_climbing or not ProcAssets:
+		_step_timer = 0.12
+		return
+	var hspd := Vector2(velocity.x, velocity.z).length()
+	if hspd < 0.75:
+		_step_timer = 0.12
+		return
+	var interval := 0.28 if _is_sprinting else (0.56 if _is_crouching else 0.41)
+	_step_timer -= dt
+	if _step_timer <= 0.0:
+		_step_timer = interval
+		var surf := "concrete"
+		if GameState and GameState.in_interior:
+			surf = "concrete"
+		elif CityData.BOARDWALK_RECT.has_point(Vector2(global_position.x, global_position.z)) or CityData.OCEAN_PIER_RECT.has_point(Vector2(global_position.x, global_position.z)):
+			surf = "wood"
+		else:
+			var stype := CityData.get_surface_type(global_position.x, global_position.z)
+			if stype == "sand":
+				surf = "sand"
+			elif stype == "grass" or stype == "swamp":
+				surf = "grass"
+			elif stype == "water":
+				surf = "water"
+		ProcAssets.play_sfx("footstep_" + surf, global_position, -7.5 if _is_crouching else -3.5)
 
 
 func _read_move_input() -> Vector2:
@@ -610,7 +693,7 @@ func _has_headroom_to_stand() -> bool:
 	return space.intersect_ray(q).is_empty()
 
 
-func _has_blocking_wall(world_pos: Vector3) -> bool:
+func _has_blocking_wall(world_pos: Vector3, extra_exclude: Node = null) -> bool:
 	var space := get_world_3d().direct_space_state if is_inside_tree() else null
 	if space == null:
 		return false
@@ -618,7 +701,10 @@ func _has_blocking_wall(world_pos: Vector3) -> bool:
 	var to := world_pos + Vector3(0.0, 0.9, 0.0)
 	var q := PhysicsRayQueryParameters3D.create(from, to)
 	q.collide_with_areas = false
-	q.exclude = [get_rid()]
+	var excl: Array[RID] = [get_rid()]
+	if is_instance_valid(extra_exclude) and extra_exclude is CollisionObject3D:
+		excl.append((extra_exclude as CollisionObject3D).get_rid())
+	q.exclude = excl
 	return not space.intersect_ray(q).is_empty()
 
 
@@ -841,8 +927,23 @@ func _fallback_raycast_shot(origin: Vector3, dir: Vector3, dmg: float, max_range
 func _try_reload() -> void:
 	if not GameState or GameState.active_weapon == "fists":
 		return
+	var wid := GameState.active_weapon
+	var reserve := int(GameState.ammo_by_weapon.get(wid, 0))
+	var spec: Dictionary = CityData.WEAPONS.get(wid, {})
+	var mag_size := int(spec.get("mag_size", 30 if wid in ["smg", "rifle"] else (6 if wid == "shotgun" else 12)))
+	var cur_mag := int(GameState.mag_ammo_by_weapon.get(wid, 0))
+	var needed := mag_size - cur_mag
+	if needed <= 0 or reserve <= 0:
+		if ProcAssets:
+			ProcAssets.play_sfx("ui_click", global_position, -3.0)
+		return
+	var loaded := mini(needed, reserve)
+	GameState.mag_ammo_by_weapon[wid] = cur_mag + loaded
 	if ProcAssets:
-		ProcAssets.play_sfx("ui_click", global_position, 0.0)
+		ProcAssets.play_sfx("reload", global_position, -1.0)
+	if rig:
+		rig.play_one_shot_action("interact", 0.35)
+	GameState.notify("Reloaded", "%s (%d/%d)" % [String(spec.get("name", wid.capitalize())), cur_mag + loaded, reserve], "info")
 
 
 func _try_toggle_vehicle() -> void:
@@ -881,10 +982,16 @@ func _tick_in_vehicle(dt: float) -> void:
 	global_position = v3d.global_position
 	rotation.y = v3d.rotation.y
 	if rig and rig.visible:
-		var seat_offset := Vector3(0.0, 0.35, 0.15)
-		if _current_vehicle.get("vehicle_type") == "boat":
-			seat_offset = Vector3(0.0, 0.42, 0.25)
-		rig.position = seat_offset
+		if _current_vehicle.has_method("get_seat_global_transform"):
+			var seat_xf: Transform3D = _current_vehicle.call("get_seat_global_transform")
+			rig.global_transform = seat_xf
+		else:
+			var seat_offset := Vector3(0.0, 0.35, 0.15)
+			if _current_vehicle.get("vehicle_type") == "boat":
+				seat_offset = Vector3(0.0, 0.42, 0.25)
+			rig.position = seat_offset
+			rig.basis = Basis.IDENTITY
+		rig.set_head_visible(GameState == null or GameState.camera_mode != "first_person")
 		rig.update_pose(dt, "drive", 0.0, 0.0, "fists")
 
 
@@ -956,6 +1063,7 @@ func _update_context_prompt(dt: float) -> void:
 func _update_rig_animation(dt: float, is_firing: bool) -> void:
 	if not rig:
 		return
+	rig.set_head_visible(GameState == null or GameState.camera_mode != "first_person")
 	var weapon_id := GameState.active_weapon if GameState else "fists"
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	var anim := "idle"
@@ -997,26 +1105,47 @@ func _update_camera(dt: float) -> void:
 	if not camera_pivot or not spring_arm or not camera:
 		return
 
+	var is_fp := (GameState != null and GameState.camera_mode == "first_person")
 	var pivot_y := 1.12 if _is_crouching else (0.95 if _is_swimming else 1.54)
-	if _in_vehicle:
+	if is_fp and not _in_vehicle:
+		pivot_y = 1.08 if _is_crouching else (1.02 if _is_swimming else 1.62)
+	elif _in_vehicle:
 		pivot_y = 1.45
+		if is_instance_valid(_current_vehicle) and _current_vehicle.has_method("get_camera_profile"):
+			var prof: Dictionary = _current_vehicle.call("get_camera_profile")
+			pivot_y = 1.38 if is_fp else float(prof.get("height", 2.05))
 	camera_pivot.position.y = lerpf(camera_pivot.position.y, pivot_y, clampf(dt * 10.0, 0.0, 1.0))
 
 	var effective_pitch := clampf(_cam_pitch + _cam_recoil_pitch, deg_to_rad(-65.0), deg_to_rad(52.0))
 	camera_pivot.rotation = Vector3(effective_pitch, wrapf(_cam_yaw - rotation.y, -PI, PI), 0.0)
 
 	if _in_vehicle:
-		var is_big := false
-		if is_instance_valid(_current_vehicle):
-			var vt := String(_current_vehicle.get("vehicle_type")) if _current_vehicle.get("vehicle_type") != null else ""
-			is_big = vt in ["truck", "boat", "swat_suv"]
-		_target_fov = 72.0
-		_target_spring_len = 7.6 if is_big else 6.4
+		if is_fp:
+			_target_fov = 76.0
+			_target_spring_len = 0.0
+			_target_shoulder_x = 0.0
+		elif is_instance_valid(_current_vehicle) and _current_vehicle.has_method("get_camera_profile"):
+			var prof2: Dictionary = _current_vehicle.call("get_camera_profile")
+			_target_fov = float(prof2.get("fov", 68.0))
+			_target_spring_len = float(prof2.get("dist", 6.8))
+			_target_shoulder_x = 0.0
+		else:
+			var is_big := false
+			if is_instance_valid(_current_vehicle):
+				var vt := String(_current_vehicle.get("vehicle_type")) if _current_vehicle.get("vehicle_type") != null else ""
+				is_big = vt in ["truck", "boat", "swat_suv"]
+			_target_fov = 72.0
+			_target_spring_len = 7.6 if is_big else 6.4
+			_target_shoulder_x = 0.0
+	elif is_fp:
+		_target_fov = 50.0 if _is_aiming else 74.0
+		_target_spring_len = 0.0
 		_target_shoulder_x = 0.0
 	elif _is_aiming:
 		_target_fov = 46.0
 		_target_spring_len = 2.05
-		_target_shoulder_x = 0.62
+		var right_probe := global_position + global_transform.basis.x * 0.72
+		_target_shoulder_x = 0.0 if _has_blocking_wall(right_probe) else 0.62
 	elif _is_sprinting:
 		_target_fov = 73.0
 		_target_spring_len = 4.5
