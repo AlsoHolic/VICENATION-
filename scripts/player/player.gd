@@ -1114,7 +1114,7 @@ func _update_camera(dt: float) -> void:
 		if is_instance_valid(_current_vehicle) and _current_vehicle.has_method("get_camera_profile"):
 			var prof: Dictionary = _current_vehicle.call("get_camera_profile")
 			pivot_y = 1.38 if is_fp else float(prof.get("height", 2.05))
-	camera_pivot.position.y = lerpf(camera_pivot.position.y, pivot_y, clampf(dt * 10.0, 0.0, 1.0))
+	camera_pivot.position.y = lerpf(camera_pivot.position.y, pivot_y, 1.0 - exp(-12.0 * dt))
 
 	var effective_pitch := clampf(_cam_pitch + _cam_recoil_pitch, deg_to_rad(-65.0), deg_to_rad(52.0))
 	camera_pivot.rotation = Vector3(effective_pitch, wrapf(_cam_yaw - rotation.y, -PI, PI), 0.0)
@@ -1155,7 +1155,7 @@ func _update_camera(dt: float) -> void:
 		_target_spring_len = 4.15
 		_target_shoulder_x = 0.26
 
-	var cam_blend := clampf(dt * 11.0, 0.0, 1.0)
+	var cam_blend := 1.0 - exp(-12.5 * dt)
 	camera.fov = lerpf(camera.fov, _target_fov, cam_blend)
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, _target_spring_len, cam_blend)
 	spring_arm.position.x = lerpf(spring_arm.position.x, _target_shoulder_x, cam_blend)

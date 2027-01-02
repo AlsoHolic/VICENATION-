@@ -2216,12 +2216,12 @@ func _flush_prop_chunks() -> void:
 		col_body.name = "PropColliders"
 		chunk_node.add_child(col_body)
 
-		_add_multimesh_group(chunk_node, col_body, "Benches", bench_mesh, b["benches"], Vector3(1.85, 0.9, 0.72), Vector3(0.0, 0.45, 0.0), 220.0)
-		_add_multimesh_group(chunk_node, col_body, "Hydrants", hydrant_mesh, b["hydrants"], Vector3(0.45, 0.95, 0.45), Vector3(0.0, 0.47, 0.0), 190.0)
-		_add_multimesh_group(chunk_node, col_body, "TrashBins", bin_mesh, b["bins"], Vector3(0.62, 1.05, 0.62), Vector3(0.0, 0.52, 0.0), 190.0)
+		_add_multimesh_group(chunk_node, col_body, "Benches", bench_mesh, b["benches"], Vector3(1.85, 0.9, 0.72), Vector3(0.0, 0.45, 0.0), 200.0, false)
+		_add_multimesh_group(chunk_node, col_body, "Hydrants", hydrant_mesh, b["hydrants"], Vector3(0.45, 0.95, 0.45), Vector3(0.0, 0.47, 0.0), 170.0, false)
+		_add_multimesh_group(chunk_node, col_body, "TrashBins", bin_mesh, b["bins"], Vector3(0.62, 1.05, 0.62), Vector3(0.0, 0.52, 0.0), 170.0, false)
 
 		for ckey in cont_meshes.keys():
-			_add_multimesh_group(chunk_node, col_body, "Containers_" + ckey, cont_meshes[ckey], b[ckey], Vector3(6.2, 2.65, 2.5), Vector3(0.0, 1.32, 0.0), 380.0)
+			_add_multimesh_group(chunk_node, col_body, "Containers_" + ckey, cont_meshes[ckey], b[ckey], Vector3(6.2, 2.65, 2.5), Vector3(0.0, 1.32, 0.0), 380.0, true)
 
 		_chunk_nodes.append({
 			"node": chunk_node,
@@ -2240,7 +2240,8 @@ func _add_multimesh_group(
 	xfs: Array,
 	col_size: Vector3,
 	col_offset: Vector3,
-	lod_end: float
+	lod_end: float,
+	cast_shadows: bool = true
 ) -> void:
 	if xfs.is_empty():
 		return
@@ -2263,6 +2264,7 @@ func _add_multimesh_group(
 	mmi.multimesh = mm
 	mmi.visibility_range_end = lod_end
 	mmi.visibility_range_end_margin = 16.0
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mmi)
 
 

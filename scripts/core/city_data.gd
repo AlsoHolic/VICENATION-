@@ -83,8 +83,8 @@ const QUALITY_PRESETS: Dictionary = {
 		"rain_count": 250,
 	},
 	"Medium": {
-		"render_scale": 0.90,
-		"msaa": 1,
+		"render_scale": 0.85,
+		"msaa": 0,
 		"shadow_size": 2048,
 		"shadow_dist": 90.0,
 		"glow": true,

@@ -171,6 +171,7 @@ func _build_terrain_mesh_and_collision() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "TerrainMesh"
 	mi.mesh = terrain_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 	var body := StaticBody3D.new()
@@ -242,8 +243,8 @@ func _sample_terrain_color(x: float, z: float, h: float) -> Color:
 func _build_water_plane() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(3200.0, 3200.0)
-	plane.subdivide_width = 120
-	plane.subdivide_depth = 120
+	plane.subdivide_width = 64
+	plane.subdivide_depth = 64
 
 	_water_mat = ShaderMaterial.new()
 	var sh := load("res://shaders/water.gdshader") as Shader
@@ -1063,8 +1064,9 @@ func _build_streetlamps_multimesh() -> void:
 	for i in range(transforms.size()):
 		mm.set_instance_transform(i, transforms[i])
 	mmi.multimesh = mm
-	mmi.visibility_range_end = 380.0
+	mmi.visibility_range_end = 360.0
 	mmi.visibility_range_end_margin = 20.0
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
 
@@ -1433,10 +1435,13 @@ func _add_piling(parent: Node3D, center: Vector3, height: float, radius: float, 
 	cm.top_radius = radius
 	cm.bottom_radius = radius
 	cm.height = height
+	cm.radial_segments = 8
+	cm.rings = 1
 	cm.material = mat
 	var mi := MeshInstance3D.new()
 	mi.mesh = cm
 	mi.position = center
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
 
@@ -1447,6 +1452,7 @@ func _add_railing(parent: Node3D, center: Vector3, size: Vector3, mat: Material)
 	var mi := MeshInstance3D.new()
 	mi.mesh = bm
 	mi.position = center
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
 
@@ -1642,6 +1648,13 @@ func _create_mesh_node(
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.mesh = am
+	if (
+		node_name.begins_with("Road")
+		or node_name.begins_with("Sidewalk")
+		or node_name.begins_with("Parking")
+		or node_name.begins_with("Secondary")
+	):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if parent != null:
 		parent.add_child(mi)
 	else:

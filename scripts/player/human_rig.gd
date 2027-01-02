@@ -106,6 +106,8 @@ var _mat_armor: StandardMaterial3D
 var _mat_metal: StandardMaterial3D
 var _mat_accent: StandardMaterial3D
 var _mat_visor: StandardMaterial3D
+var _slot_surfaces: Dictionary = {} # slot_key -> Array[Dictionary] { "mesh": ArrayMesh, "surf": int }
+var _batched_meshes: Array[MeshInstance3D] = []
 
 # Toggleable / customizable sub-groups
 var _hair_groups: Dictionary = {}
@@ -185,6 +187,7 @@ func _build_rig() -> void:
 
 	_build_anatomy()
 	_build_weapons()
+	_batch_rig_static_meshes()
 	set_armor_visible(false)
 	set_weapon_visual("fists")
 
@@ -197,30 +200,30 @@ func _add_bone(bname: String, parent_name: String, offset: Vector3) -> void:
 	skeleton.set_bone_rest(idx, Transform3D(Basis.IDENTITY, offset))
 
 
-func _get_shared_rig_mat(key: String, col: Color, rough: float, met: float = 0.0) -> StandardMaterial3D:
+func _get_shared_rig_mat(key: String, col: Color, rough: float, met: float = 0.0, rim_amt: float = 0.0) -> StandardMaterial3D:
 	if _shared_rig_mats.has(key):
 		return _shared_rig_mats[key]
-	var m := _make_std_mat(col, rough, met)
+	var m := _make_std_mat(col, rough, met, rim_amt)
 	_shared_rig_mats[key] = m
 	return m
 
 
 func _init_materials() -> void:
-	_mat_skin = _make_std_mat(Color("#c68e68"), 0.58, 0.0, 0.14)
-	_mat_top = _make_std_mat(Color("#e6dfd1"), 0.80, 0.02)
-	_mat_inner = _make_std_mat(Color("#f2efe9"), 0.82, 0.0)
-	_mat_bottom = _make_std_mat(Color("#7a6d5c"), 0.82, 0.02)
-	_mat_shoe = _make_std_mat(Color("#eceae4"), 0.55, 0.04)
-	_mat_sole = _make_std_mat(Color("#d5cfc3"), 0.85, 0.0)
+	_mat_skin = _get_shared_rig_mat("slot_skin_default", Color("#c68e68"), 0.58, 0.0, 0.14)
+	_mat_top = _get_shared_rig_mat("slot_top_default", Color("#e6dfd1"), 0.80, 0.02)
+	_mat_inner = _get_shared_rig_mat("slot_inner_default", Color("#f2efe9"), 0.82, 0.0)
+	_mat_bottom = _get_shared_rig_mat("slot_bottom_default", Color("#7a6d5c"), 0.82, 0.02)
+	_mat_shoe = _get_shared_rig_mat("slot_shoe_default", Color("#eceae4"), 0.55, 0.04)
+	_mat_sole = _get_shared_rig_mat("slot_sole_default", Color("#d5cfc3"), 0.85, 0.0)
 	_mat_belt = _get_shared_rig_mat("belt", Color("#38261a"), 0.45, 0.06)
-	_mat_hair = _make_std_mat(Color("#231b16"), 0.68, 0.05)
-	_mat_iris = _make_std_mat(Color("#543b24"), 0.16, 0.08)
+	_mat_hair = _get_shared_rig_mat("slot_hair_default", Color("#231b16"), 0.68, 0.05)
+	_mat_iris = _get_shared_rig_mat("slot_iris_default", Color("#543b24"), 0.16, 0.08)
 	_mat_sclera = _get_shared_rig_mat("sclera", Color("#f7f6f2"), 0.18, 0.0)
 	_mat_pupil = _get_shared_rig_mat("pupil", Color("#121215"), 0.08, 0.1)
-	_mat_lip = _make_std_mat(Color("#9f6258"), 0.50, 0.02)
+	_mat_lip = _get_shared_rig_mat("slot_lip_default", Color("#9f6258"), 0.50, 0.02)
 	_mat_armor = _get_shared_rig_mat("armor", Color("#212730"), 0.64, 0.12)
 	_mat_metal = _get_shared_rig_mat("metal", Color("#c4b27a"), 0.28, 0.82)
-	_mat_accent = _make_std_mat(Color("#4c717a"), 0.72, 0.05)
+	_mat_accent = _get_shared_rig_mat("slot_accent_default", Color("#4c717a"), 0.72, 0.05)
 	_mat_visor = _get_shared_rig_mat("visor", Color("#1a2430"), 0.12, 0.35)
 
 
@@ -236,42 +239,47 @@ func _make_std_mat(col: Color, rough: float, met: float = 0.0, rim_amt: float = 
 	return m
 
 
-func _cached_sphere(radius: float, radial_segs: int = 16, rings: int = 10) -> SphereMesh:
-	var key := "s_%.4f_%d_%d" % [radius, radial_segs, rings]
+func _cached_sphere(radius: float, radial_segs: int = 10, rings: int = 6) -> SphereMesh:
+	var rsegs := mini(radial_segs, 10)
+	var rgs := mini(rings, 6)
+	var key := "s_%.4f_%d_%d" % [radius, rsegs, rgs]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var m := SphereMesh.new()
 	m.radius = radius
 	m.height = radius * 2.0
-	m.radial_segments = radial_segs
-	m.rings = rings
+	m.radial_segments = rsegs
+	m.rings = rgs
 	_mesh_cache[key] = m
 	return m
 
 
-func _cached_capsule(radius: float, height: float, radial_segs: int = 14, rings: int = 6) -> CapsuleMesh:
-	var key := "c_%.4f_%.4f_%d_%d" % [radius, height, radial_segs, rings]
+func _cached_capsule(radius: float, height: float, radial_segs: int = 8, rings: int = 4) -> CapsuleMesh:
+	var rsegs := mini(radial_segs, 8)
+	var rgs := mini(rings, 4)
+	var key := "c_%.4f_%.4f_%d_%d" % [radius, height, rsegs, rgs]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var m := CapsuleMesh.new()
 	m.radius = radius
 	m.height = maxf(height, radius * 2.0 + 0.002)
-	m.radial_segments = radial_segs
-	m.rings = rings
+	m.radial_segments = rsegs
+	m.rings = rgs
 	_mesh_cache[key] = m
 	return m
 
 
-func _cached_cyl(r_top: float, r_bot: float, height: float, radial_segs: int = 14) -> CylinderMesh:
-	var key := "y_%.4f_%.4f_%.4f_%d" % [r_top, r_bot, height, radial_segs]
+func _cached_cyl(r_top: float, r_bot: float, height: float, radial_segs: int = 10) -> CylinderMesh:
+	var rsegs := mini(radial_segs, 10)
+	var key := "y_%.4f_%.4f_%.4f_%d" % [r_top, r_bot, height, rsegs]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var m := CylinderMesh.new()
 	m.top_radius = r_top
 	m.bottom_radius = r_bot
 	m.height = height
-	m.radial_segments = radial_segs
-	m.rings = 2
+	m.radial_segments = rsegs
+	m.rings = 1
 	_mesh_cache[key] = m
 	return m
 
@@ -515,10 +523,10 @@ func _build_headgear(head: BoneAttachment3D) -> void:
 
 
 func _build_weapons() -> void:
-	var gun_dark := _make_std_mat(Color("#23272d"), 0.34, 0.72)
-	var gun_steel := _make_std_mat(Color("#545b64"), 0.28, 0.85)
-	var gun_grip := _make_std_mat(Color("#1a1c20"), 0.76, 0.06)
-	var gun_wood := _make_std_mat(Color("#583924"), 0.62, 0.04)
+	var gun_dark := _get_shared_rig_mat("gun_dark", Color("#23272d"), 0.34, 0.72)
+	var gun_steel := _get_shared_rig_mat("gun_steel", Color("#545b64"), 0.28, 0.85)
+	var gun_grip := _get_shared_rig_mat("gun_grip", Color("#1a1c20"), 0.76, 0.06)
+	var gun_wood := _get_shared_rig_mat("gun_wood", Color("#583924"), 0.62, 0.04)
 
 	# Pistol (pointed along +Y downward relative to Hand_R? Wait: in resting pose Hand_R hangs down -Y,
 	# and when aiming forward, UpperArm_R rotates +90deg around X so local -Y becomes world -Z (forward!),
@@ -792,17 +800,17 @@ func setup_character(
 			sole_col = Color("#191614")
 			accent_col = Color("#e0a458")
 
-	_mat_skin.albedo_color = skin_col
-	_mat_top.albedo_color = top_col
-	_mat_inner.albedo_color = inner_col
-	_mat_bottom.albedo_color = bot_col
-	_mat_shoe.albedo_color = shoe_col
-	_mat_sole.albedo_color = sole_col
-	_mat_accent.albedo_color = accent_col
-	_mat_belt.albedo_color = belt_col
-	_mat_hair.albedo_color = resolved_hair_col
-	_mat_iris.albedo_color = iris_col
-	_mat_lip.albedo_color = skin_col.lerp(Color("#8c433e"), 0.42)
+	_mat_skin = _apply_slot_mat("skin", skin_col, 0.58, 0.0, 0.14)
+	_mat_top = _apply_slot_mat("top", top_col, 0.80, 0.02)
+	_mat_inner = _apply_slot_mat("inner", inner_col, 0.82, 0.0)
+	_mat_bottom = _apply_slot_mat("bottom", bot_col, 0.82, 0.02)
+	_mat_shoe = _apply_slot_mat("shoe", shoe_col, 0.55, 0.04)
+	_mat_sole = _apply_slot_mat("sole", sole_col, 0.85, 0.0)
+	_mat_accent = _apply_slot_mat("accent", accent_col, 0.72, 0.05)
+	_mat_belt = _apply_slot_mat("belt", belt_col, 0.45, 0.06)
+	_mat_hair = _apply_slot_mat("hair", resolved_hair_col, 0.68, 0.05)
+	_mat_iris = _apply_slot_mat("iris", iris_col, 0.16, 0.08)
+	_mat_lip = _apply_slot_mat("lip", skin_col.lerp(Color("#8c433e"), 0.42), 0.50, 0.02)
 
 	# Proportions & ground-preserving scale
 	var width_scale := 0.93 if _is_female_build else 1.02
@@ -1321,3 +1329,137 @@ func _layer_hit_react(weight: float) -> void:
 	_set_tgt("Head", Vector3(back_amt * 0.60, -0.16 * w, -side_amt * 0.4))
 	_set_tgt("UpperArm_L", Vector3(0.35 * w, 0.0, -0.45 * w))
 	_set_tgt("UpperArm_R", Vector3(0.35 * w, 0.0, 0.45 * w))
+
+
+func _apply_slot_mat(slot: String, col: Color, rough: float, met: float = 0.0, rim_amt: float = 0.0) -> StandardMaterial3D:
+	var key := "slot_%s_%s" % [slot, col.to_html(false)]
+	var mat := _get_shared_rig_mat(key, col, rough, met, rim_amt)
+	if _slot_surfaces.has(slot):
+		var refs: Array = _slot_surfaces[slot]
+		for r in refs:
+			var am: ArrayMesh = r["mesh"]
+			var sidx: int = int(r["surf"])
+			if is_instance_valid(am) and sidx < am.get_surface_count():
+				am.surface_set_material(sidx, mat)
+	return mat
+
+
+func set_damage_flash(active: bool) -> void:
+	var overlay: StandardMaterial3D = null
+	if active:
+		if not _shared_rig_mats.has("damage_flash_overlay"):
+			var fm := StandardMaterial3D.new()
+			fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			fm.albedo_color = Color(1.0, 0.24, 0.18, 0.58)
+			fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_shared_rig_mats["damage_flash_overlay"] = fm
+		overlay = _shared_rig_mats["damage_flash_overlay"] as StandardMaterial3D
+	for mi in _batched_meshes:
+		if is_instance_valid(mi):
+			mi.material_overlay = overlay
+
+
+func _batch_rig_static_meshes() -> void:
+	_slot_surfaces.clear()
+	_batched_meshes.clear()
+
+	var mat_to_slot: Dictionary = {}
+	mat_to_slot[_mat_skin.get_instance_id()] = "skin"
+	mat_to_slot[_mat_top.get_instance_id()] = "top"
+	mat_to_slot[_mat_inner.get_instance_id()] = "inner"
+	mat_to_slot[_mat_bottom.get_instance_id()] = "bottom"
+	mat_to_slot[_mat_shoe.get_instance_id()] = "shoe"
+	mat_to_slot[_mat_sole.get_instance_id()] = "sole"
+	mat_to_slot[_mat_belt.get_instance_id()] = "belt"
+	mat_to_slot[_mat_hair.get_instance_id()] = "hair"
+	mat_to_slot[_mat_iris.get_instance_id()] = "iris"
+	mat_to_slot[_mat_lip.get_instance_id()] = "lip"
+	mat_to_slot[_mat_accent.get_instance_id()] = "accent"
+
+	var containers: Array[Node3D] = []
+	var protected_ids: Dictionary = {}
+	for bname in BONE_NAMES:
+		if _attachments.has(bname):
+			containers.append(_attachments[bname] as Node3D)
+	for n in [_facial_hair_node, _armor_node, _badge_node, _utility_belt_node, _tie_node, _watch_node, _sleeve_l_node, _sleeve_r_node, _cuff_l_node, _cuff_r_node]:
+		if n != null and is_instance_valid(n):
+			protected_ids[n.get_instance_id()] = true
+			containers.append(n)
+	for hg in _hair_groups.values():
+		if hg is Node3D and is_instance_valid(hg):
+			protected_ids[(hg as Node3D).get_instance_id()] = true
+			containers.append(hg as Node3D)
+	for hdg in _headgear_groups.values():
+		if hdg is Node3D and is_instance_valid(hdg):
+			protected_ids[(hdg as Node3D).get_instance_id()] = true
+			containers.append(hdg as Node3D)
+	for wm in _weapon_models.values():
+		if wm is Node3D and is_instance_valid(wm):
+			protected_ids[(wm as Node3D).get_instance_id()] = true
+			containers.append(wm as Node3D)
+
+	var shadow_bones := {"Hips": true, "Spine": true, "Chest": true, "Head": true, "UpperArm_L": true, "UpperArm_R": true, "Thigh_L": true, "Thigh_R": true}
+	var no_shadow_slots := {"iris": true, "lip": true}
+
+	for cont in containers:
+		if not is_instance_valid(cont):
+			continue
+		var is_bone_attach := cont is BoneAttachment3D
+		var allow_shadow := is_bone_attach and shadow_bones.has((cont as BoneAttachment3D).bone_name)
+		var shadow_groups: Dictionary = {}
+		var noshadow_groups: Dictionary = {}
+		var to_free: Array[MeshInstance3D] = []
+
+		for child in cont.get_children():
+			if not is_instance_valid(child) or not (child is MeshInstance3D):
+				continue
+			if protected_ids.has(child.get_instance_id()):
+				continue
+			var mi := child as MeshInstance3D
+			var mat: Material = mi.material_override
+			if mat == null or mi.mesh == null or mi.mesh.get_surface_count() != 1:
+				continue
+			var mid := mat.get_instance_id()
+			var slot := String(mat_to_slot.get(mid, ""))
+			var is_tiny := no_shadow_slots.has(slot) or mat == _mat_sclera or mat == _mat_pupil or mat == _mat_metal or mat == _mat_visor
+			var cast_sh := allow_shadow and not is_tiny
+			var target_dict := shadow_groups if cast_sh else noshadow_groups
+			if not target_dict.has(mid):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				target_dict[mid] = {"mat": mat, "slot": slot, "st": st}
+			var entry: Dictionary = target_dict[mid]
+			(entry["st"] as SurfaceTool).append_from(mi.mesh, 0, mi.transform)
+			to_free.append(mi)
+
+		if to_free.is_empty():
+			continue
+
+		for pair in [[shadow_groups, true, "BatchedBody"], [noshadow_groups, false, "BatchedDetail"]]:
+			var grp: Dictionary = pair[0]
+			if grp.is_empty():
+				continue
+			var am := ArrayMesh.new()
+			var surf_idx := 0
+			for mid_k in grp.keys():
+				var entry: Dictionary = grp[mid_k]
+				var st: SurfaceTool = entry["st"]
+				st.set_material(entry["mat"] as Material)
+				st.commit(am)
+				var slot_k := String(entry["slot"])
+				if not slot_k.is_empty():
+					if not _slot_surfaces.has(slot_k):
+						_slot_surfaces[slot_k] = []
+					(_slot_surfaces[slot_k] as Array).append({"mesh": am, "surf": surf_idx})
+				surf_idx += 1
+			var bmi := MeshInstance3D.new()
+			bmi.name = String(pair[2])
+			bmi.mesh = am
+			bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bool(pair[1]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cont.add_child(bmi)
+			_batched_meshes.append(bmi)
+
+		for old_mi in to_free:
+			cont.remove_child(old_mi)
+			old_mi.free()
+

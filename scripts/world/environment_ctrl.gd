@@ -26,14 +26,23 @@ var _lightning_timer: float = 5.0
 var _thunder_pending: float = -1.0
 var _probe_refresh_accum: float = 0.0
 var _probe_rr_idx: int = 0
+var _probe_pending_indices: Array[int] = []
 var _last_preset: String = ""
-var _last_lamp_factor: float = 0.0
+var _last_lamp_factor: float = -1.0
+var _last_applied_tod: float = -999.0
+var _last_applied_weather: String = ""
+var _last_applied_interior: bool = false
+var _last_applied_flash: float = -1.0
+var _last_probe_tod: float = -999.0
+var _last_probe_weather: String = ""
+var _is_gles3: bool = false
 var _current_rain_base_count: int = 650
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	_rng.randomize()
+	_is_gles3 = RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	_setup_world_environment()
 	_setup_sun_light()
 	_setup_reflection_probes()
@@ -47,26 +56,25 @@ func _ready() -> void:
 		GameState.time_changed.connect(_on_time_changed)
 
 	apply_quality_preset(GameState.quality_preset)
-	_apply_atmosphere(0.016)
+	_apply_atmosphere(0.016, true)
 
 
 func _process(delta: float) -> void:
-	_apply_atmosphere(delta)
-	_update_rain(delta)
 	_update_lightning(delta)
+	_apply_atmosphere(delta, false)
+	_update_rain(delta)
 	_update_probes_periodic(delta)
 
 
 func get_night_light_factor() -> float:
-	return _last_lamp_factor
+	return maxf(0.0, _last_lamp_factor)
 
 
 func _sync_water_shader_mode(wm: ShaderMaterial) -> void:
 	if not is_instance_valid(wm):
 		return
-	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
-	var detail := 0.0 if _last_preset == "Low" else (0.5 if _last_preset == "Medium" else (0.8 if _last_preset == "High" else 1.0))
-	wm.set_shader_parameter("is_gles3", is_gles3)
+	var detail := 0.0 if _last_preset == "Low" else (0.45 if _last_preset == "Medium" else (0.78 if _last_preset == "High" else 1.0))
+	wm.set_shader_parameter("is_gles3", _is_gles3)
 	wm.set_shader_parameter("detail_level", detail)
 
 
@@ -86,9 +94,11 @@ func set_city_terrain(terrain: Node) -> void:
 
 
 func refresh_reflection_probes() -> void:
-	for p in probes:
-		if is_instance_valid(p) and p.visible:
-			p.update_mode = ReflectionProbe.UPDATE_ONCE
+	_probe_pending_indices.clear()
+	for i in range(probes.size()):
+		if is_instance_valid(probes[i]) and probes[i].visible:
+			_probe_pending_indices.append(i)
+	_probe_refresh_accum = 0.0
 
 
 func apply_quality_preset(preset_name: String) -> void:
@@ -101,9 +111,12 @@ func apply_quality_preset(preset_name: String) -> void:
 	var vp := get_viewport()
 	if vp != null:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = float(p.get("render_scale", 0.9))
-		vp.msaa_3d = int(p.get("msaa", 1)) as Viewport.MSAA
+		vp.scaling_3d_scale = float(p.get("render_scale", 0.85))
+		vp.msaa_3d = int(p.get("msaa", 0)) as Viewport.MSAA
 		vp.use_occlusion_culling = (preset_name != "Low")
+
+	if sky != null:
+		sky.radiance_size = Sky.RADIANCE_SIZE_128 if (preset_name == "High" or preset_name == "Ultra") else Sky.RADIANCE_SIZE_64
 
 	var shadow_size := int(p.get("shadow_size", 2048))
 	RenderingServer.directional_shadow_atlas_set_size(shadow_size, true)
@@ -124,6 +137,7 @@ func apply_quality_preset(preset_name: String) -> void:
 	if rain_particles != null:
 		rain_particles.amount = _current_rain_base_count
 
+	_probe_pending_indices.clear()
 	for idx in range(probes.size()):
 		var probe := probes[idx]
 		if not is_instance_valid(probe):
@@ -133,15 +147,28 @@ func apply_quality_preset(preset_name: String) -> void:
 		elif preset_name == "Ultra":
 			probe.visible = true
 			probe.enable_shadows = true
-			probe.update_mode = ReflectionProbe.UPDATE_ONCE
+			probe.max_distance = 220.0
+			_probe_pending_indices.append(idx)
 		elif preset_name == "High":
 			probe.visible = true
-			probe.enable_shadows = true
-			probe.update_mode = ReflectionProbe.UPDATE_ONCE
-		else:
-			probe.visible = true
 			probe.enable_shadows = false
-			probe.update_mode = ReflectionProbe.UPDATE_ONCE
+			probe.max_distance = 200.0
+			_probe_pending_indices.append(idx)
+		else:
+			# Medium keeps 2 primary district probes active with staggered bake (all 6 stay mounted)
+			probe.visible = (idx <= 1)
+			probe.enable_shadows = false
+			probe.max_distance = 175.0
+			if idx <= 1:
+				_probe_pending_indices.append(idx)
+	_probe_refresh_accum = 0.0
+	if not _probe_pending_indices.is_empty():
+		var first_idx: int = _probe_pending_indices.pop_front()
+		if is_instance_valid(probes[first_idx]):
+			probes[first_idx].update_mode = ReflectionProbe.UPDATE_ONCE
+	_last_probe_tod = fmod(maxf(GameState.time_of_day, 0.0), 24.0)
+	_last_probe_weather = GameState.weather
+	_last_applied_tod = -999.0
 
 
 func _setup_world_environment() -> void:
@@ -153,8 +180,8 @@ func _setup_world_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 
 	sky = Sky.new()
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
-	sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 
 	sky_mat = ShaderMaterial.new()
 	var sky_shader := load("res://shaders/sky_tropical.gdshader") as Shader
@@ -166,7 +193,7 @@ func _setup_world_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = Color(0.50, 0.60, 0.72)
 	env.ambient_light_sky_contribution = 0.56
-	env.ambient_light_energy = 0.78
+	env.ambient_light_energy = 0.50
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	# ACES Filmic tonemapping (balanced contrast without whiteout)
@@ -267,8 +294,47 @@ func _setup_rain_particles() -> void:
 	add_child(rain_particles)
 
 
-func _apply_atmosphere(delta: float) -> void:
+func _apply_atmosphere(delta: float, force: bool = false) -> void:
 	var tod := fmod(maxf(GameState.time_of_day, 0.0), 24.0)
+	var w := GameState.weather
+	var in_int := GameState.in_interior
+
+	var target_wet := 0.0
+	match w:
+		"cloudy":
+			target_wet = 0.15
+		"rain":
+			target_wet = 0.82
+		"heavy_rain":
+			target_wet = 0.96
+		"storm":
+			target_wet = 1.0
+		"fog":
+			target_wet = 0.24
+		_:
+			target_wet = 0.0
+
+	# Ramp road wetness smoothly (only pushes material updates while actively changing)
+	var wet_rate := 0.32 if target_wet > _road_wetness else 0.14
+	var next_wet := move_toward(_road_wetness, target_wet, delta * wet_rate)
+	var wet_changed := absf(next_wet - _road_wetness) > 0.004 or (target_wet == 0.0 and _road_wetness > 0.0)
+	if wet_changed:
+		_road_wetness = next_wet
+		ProcAssets.set_road_wetness(_road_wetness)
+
+	var tod_delta := absf(tod - _last_applied_tod)
+	if tod_delta > 12.0:
+		tod_delta = 24.0 - tod_delta
+	var flash_changed := absf(_lightning_flash - _last_applied_flash) > 0.02
+	var state_changed := force or wet_changed or flash_changed or w != _last_applied_weather or in_int != _last_applied_interior or tod_delta >= 0.008
+	if not state_changed:
+		return
+
+	_last_applied_tod = tod
+	_last_applied_weather = w
+	_last_applied_interior = in_int
+	_last_applied_flash = _lightning_flash
+
 	var angle := ((tod - 6.0) / 24.0) * TAU
 	var sun_dir := Vector3(cos(angle) * 0.92, sin(angle), 0.39).normalized()
 	var sun_elev := sun_dir.y
@@ -277,10 +343,8 @@ func _apply_atmosphere(delta: float) -> void:
 	var sunset_w := exp(-pow((sun_elev - 0.04) / 0.16, 2.0))
 	var night_w := 1.0 - clampf((sun_elev + 0.18) / 0.23, 0.0, 1.0)
 
-	var w := GameState.weather
 	var storminess := 0.0
 	var cloud_cov := 0.34
-	var target_wet := 0.0
 	var fog_mul := 1.0
 	var wind_str := 0.95
 
@@ -288,52 +352,38 @@ func _apply_atmosphere(delta: float) -> void:
 		"cloudy":
 			cloud_cov = 0.72
 			storminess = 0.22
-			target_wet = 0.15
 			fog_mul = 1.18
 			wind_str = 1.15
 		"rain":
 			cloud_cov = 0.85
 			storminess = 0.65
-			target_wet = 0.82
 			fog_mul = 1.55
 			wind_str = 1.55
 		"heavy_rain":
 			cloud_cov = 0.94
 			storminess = 0.86
-			target_wet = 0.96
 			fog_mul = 2.05
 			wind_str = 2.05
 		"storm":
 			cloud_cov = 0.98
 			storminess = 1.0
-			target_wet = 1.0
 			fog_mul = 2.25
 			wind_str = 2.55
 		"fog":
 			cloud_cov = 0.58
 			storminess = 0.25
-			target_wet = 0.24
 			fog_mul = 3.40
 			wind_str = 0.65
 		"wind":
 			cloud_cov = 0.44
 			storminess = 0.12
-			target_wet = 0.0
 			fog_mul = 1.05
 			wind_str = 2.40
 		_:
 			cloud_cov = 0.34
 			storminess = 0.0
-			target_wet = 0.0
 			fog_mul = 1.0
 			wind_str = 0.95
-
-	# Ramp road wetness smoothly
-	var wet_rate := 0.32 if target_wet > _road_wetness else 0.14
-	var next_wet := move_toward(_road_wetness, target_wet, delta * wet_rate)
-	if absf(next_wet - _road_wetness) > 0.002 or (target_wet == 0.0 and _road_wetness > 0.0):
-		_road_wetness = next_wet
-		ProcAssets.set_road_wetness(_road_wetness)
 
 	# Update Sky ShaderMaterial
 	if sky_mat != null:
@@ -359,7 +409,7 @@ func _apply_atmosphere(delta: float) -> void:
 
 		var day_energy := lerpf(0.34, 0.94, day_w) * (1.0 - storminess * 0.68)
 		var night_energy := lerpf(0.14, 0.24, night_w) * (1.0 - storminess * 0.45)
-		var interior_mul := 0.14 if GameState.in_interior else 1.0
+		var interior_mul := 0.14 if in_int else 1.0
 
 		if is_day:
 			sun_light.light_color = sun_col.lerp(Color(0.72, 0.76, 0.82), storminess * 0.72)
@@ -378,12 +428,12 @@ func _apply_atmosphere(delta: float) -> void:
 	fog_col = fog_col.lerp(Color(0.28, 0.33, 0.39) * lerpf(0.32, 1.0, day_w), storminess * 0.75)
 
 	if env != null:
-		env.fog_enabled = not GameState.in_interior
+		env.fog_enabled = not in_int
 		env.fog_density = base_fog * fog_mul
 		env.fog_light_color = fog_col
 		env.ambient_light_color = Color(0.14, 0.20, 0.29).lerp(Color(0.52, 0.62, 0.72), day_w).lerp(Color(0.58, 0.44, 0.38), sunset_w * 0.40)
 		var base_amb := lerpf(0.34, 0.50, day_w) * (1.0 - storminess * 0.35) + _lightning_flash * 0.32
-		env.ambient_light_energy = 0.28 if GameState.in_interior else base_amb
+		env.ambient_light_energy = 0.28 if in_int else base_amb
 
 	# Sync Tropical Water & Foliage Wind Shaders + Night Streetlamps
 	var sky_hor := Color(0.04, 0.08, 0.15).lerp(Color(0.52, 0.76, 0.88), day_w).lerp(Color(0.92, 0.50, 0.30), sunset_w * 0.72)
@@ -397,7 +447,6 @@ func _apply_atmosphere(delta: float) -> void:
 
 	for wm in _water_mats:
 		if is_instance_valid(wm):
-			_sync_water_shader_mode(wm)
 			wm.set_shader_parameter("sun_dir", light_dir)
 			wm.set_shader_parameter("sun_color", Vector3(glitter_col.r, glitter_col.g, glitter_col.b))
 			wm.set_shader_parameter("sky_horizon_color", Vector3(sky_hor.r, sky_hor.g, sky_hor.b))
@@ -409,10 +458,26 @@ func _apply_atmosphere(delta: float) -> void:
 		if is_instance_valid(fm):
 			fm.set_shader_parameter("wind_strength", wind_str)
 
-	var lamp_factor := clampf(1.0 - smoothstep_local(-0.04, 0.18, sun_elev), 0.0, 1.0)
-	_last_lamp_factor = maxf(lamp_factor, storminess * 0.65)
-	if _city_terrain != null and is_instance_valid(_city_terrain) and _city_terrain.has_method("set_night_lamps"):
-		_city_terrain.call("set_night_lamps", _last_lamp_factor)
+	var lamp_factor := maxf(clampf(1.0 - smoothstep_local(-0.04, 0.18, sun_elev), 0.0, 1.0), storminess * 0.65)
+	if force or absf(lamp_factor - _last_lamp_factor) >= 0.01:
+		_last_lamp_factor = lamp_factor
+		if _city_terrain != null and is_instance_valid(_city_terrain) and _city_terrain.has_method("set_night_lamps"):
+			_city_terrain.call("set_night_lamps", _last_lamp_factor)
+
+	# Queue reflection probe refresh only on major lighting shifts (prevents periodic mid-drive bake hitches)
+	var probe_dt := absf(tod - _last_probe_tod)
+	if probe_dt > 12.0:
+		probe_dt = 24.0 - probe_dt
+	var should_rebake := (w != _last_probe_weather) or (_last_preset != "Medium" and probe_dt >= 3.0)
+	if should_rebake:
+		_last_probe_tod = tod
+		_last_probe_weather = w
+		if _last_preset != "Low":
+			_probe_pending_indices.clear()
+			for i in range(probes.size()):
+				if is_instance_valid(probes[i]) and probes[i].visible:
+					_probe_pending_indices.append(i)
+			_probe_refresh_accum = 0.0
 
 
 func _update_rain(_delta: float) -> void:
@@ -462,16 +527,16 @@ func _update_lightning(delta: float) -> void:
 
 
 func _update_probes_periodic(delta: float) -> void:
-	if _last_preset == "Low" or probes.is_empty():
+	if _last_preset == "Low" or _probe_pending_indices.is_empty():
 		return
-	var interval := 2.5 if _last_preset == "Ultra" else (6.0 if _last_preset == "High" else 14.0)
 	_probe_refresh_accum += delta
-	if _probe_refresh_accum >= interval:
+	if _probe_refresh_accum >= 1.25:
 		_probe_refresh_accum = 0.0
-		var p := probes[_probe_rr_idx % probes.size()]
-		_probe_rr_idx += 1
-		if is_instance_valid(p) and p.visible:
-			p.update_mode = ReflectionProbe.UPDATE_ONCE
+		var idx: int = _probe_pending_indices.pop_front()
+		if idx >= 0 and idx < probes.size():
+			var p := probes[idx]
+			if is_instance_valid(p) and p.visible:
+				p.update_mode = ReflectionProbe.UPDATE_ONCE
 
 
 func _discover_world_nodes() -> void:
@@ -495,11 +560,11 @@ func _on_quality_changed(preset_name: String) -> void:
 
 
 func _on_weather_changed(_weather_name: String) -> void:
-	_apply_atmosphere(0.016)
+	_apply_atmosphere(0.016, true)
 
 
 func _on_time_changed(_hour: float) -> void:
-	_apply_atmosphere(0.0)
+	_apply_atmosphere(0.0, false)
 
 
 static func smoothstep_local(edge0: float, edge1: float, x: float) -> float:

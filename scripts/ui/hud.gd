@@ -84,6 +84,9 @@ var _dialogue_choices_vb: VBoxContainer
 var _map_open: bool = false
 var _modal_open: bool = false
 var _wanted_blink_t: float = 0.0
+var _hud_dist_accum: float = 0.1
+var _hud_veh_accum: float = 0.05
+var _last_reticle_weapon: String = ""
 var _current_prompt_tag: String = ""
 var _initialized_district_banner: bool = false
 
@@ -159,7 +162,8 @@ func _process(delta: float) -> void:
 	# Wanted blinking animation when evading
 	if GameState.wanted_stars > 0:
 		_wanted_blink_t += delta
-		_wanted_draw.queue_redraw()
+		if _wanted_blink_t >= 0.08:
+			_wanted_draw.queue_redraw()
 
 	# Radio banner auto-hide
 	if _radio_timer > 0.0:
@@ -173,12 +177,23 @@ func _process(delta: float) -> void:
 		if _district_banner_timer <= 0.0:
 			_district_banner.visible = false
 
-	# Live distance updates & vehicle telemetry
-	_update_live_distances()
+	# Throttled live distance updates & vehicle telemetry (smooth without 60Hz string formatting)
+	_hud_dist_accum += delta
+	if _hud_dist_accum >= 0.10:
+		_hud_dist_accum = 0.0
+		_update_live_distances()
 	if GameState.in_vehicle:
-		_update_vehicle_telemetry()
-	_reticle.visible = not _modal_open and not GameState.in_vehicle and GameState.is_aiming and GameState.active_weapon != "fists"
-	if _reticle.visible:
+		_hud_veh_accum += delta
+		if _hud_veh_accum >= 0.05:
+			_hud_veh_accum = 0.0
+			_update_vehicle_telemetry()
+	var want_reticle := not _modal_open and not GameState.in_vehicle and GameState.is_aiming and GameState.active_weapon != "fists"
+	if want_reticle != _reticle.visible:
+		_reticle.visible = want_reticle
+		if want_reticle:
+			_reticle.queue_redraw()
+	elif want_reticle and GameState.active_weapon != _last_reticle_weapon:
+		_last_reticle_weapon = GameState.active_weapon
 		_reticle.queue_redraw()
 
 

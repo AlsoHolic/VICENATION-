@@ -116,8 +116,10 @@ func toggle() -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
+	var prev_step := int(_pulse_time * 12.0)
 	_pulse_time += delta
-	_map_canvas.queue_redraw()
+	if int(_pulse_time * 12.0) != prev_step:
+		_map_canvas.queue_redraw()
 
 
 func _input(event: InputEvent) -> void:

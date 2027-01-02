@@ -123,6 +123,7 @@ func enter_shop_door(shop_id: String, player: Node3D) -> bool:
 
 	var room_root: Node3D = info["room_root"]
 	if is_instance_valid(room_root):
+		room_root.process_mode = Node.PROCESS_MODE_INHERIT
 		room_root.visible = true
 
 	_active_shop_id = String(info["shop_id"])
@@ -155,6 +156,7 @@ func exit_interior(player: Node3D) -> bool:
 		var room_root: Node3D = info["room_root"]
 		if is_instance_valid(room_root):
 			room_root.visible = false
+			room_root.process_mode = Node.PROCESS_MODE_DISABLED
 
 	_active_shop_id = ""
 	if is_instance_valid(player):
@@ -245,6 +247,7 @@ func _build_furnished_room(shop: Dictionary, origin: Vector3, accent: Color, lay
 	room.name = "Interior_%s" % sid
 	room.position = origin
 	room.visible = false
+	room.process_mode = Node.PROCESS_MODE_DISABLED
 	add_child(room)
 
 	var rsz: Vector3 = layout.get("room_size", Vector3(16.0, 5.2, 14.0))

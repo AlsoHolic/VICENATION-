@@ -29,6 +29,13 @@ var _pressing: bool = false
 var _cached_route_key: String = ""
 var _cached_route_pts: PackedVector2Array = PackedVector2Array()
 var _route_timer: float = 0.0
+var _redraw_accum: float = 0.05
+var _boat_cache_accum: float = 0.35
+var _cached_boats: Array[Vector3] = []
+var _last_radar_p2: Vector2 = Vector2(99999.0, 99999.0)
+var _last_radar_yaw: float = -999.0
+var _cached_fp_count: int = -1
+var _cached_fp_polys: Array[Dictionary] = []
 
 
 static func get_world_map_texture() -> ImageTexture:
@@ -115,10 +122,19 @@ func _process(delta: float) -> void:
 		return
 	_pulse_time += delta
 	_route_timer += delta
+	_boat_cache_accum += delta
+	_redraw_accum += delta
 	var target_r := 285.0 if GameState.in_vehicle else 210.0
-	_view_radius_m = lerpf(_view_radius_m, target_r, clampf(delta * 4.5, 0.0, 1.0))
-	_radar_canvas.queue_redraw()
-	queue_redraw()
+	_view_radius_m = lerpf(_view_radius_m, target_r, 1.0 - exp(-4.5 * delta))
+
+	var p2 := _get_player_pos_2d()
+	var yaw := GameState.get_world_player_yaw()
+	var moved := p2.distance_squared_to(_last_radar_p2) > 0.25 or absf(wrapf(yaw - _last_radar_yaw, -PI, PI)) > 0.03
+	if _redraw_accum >= 0.05 or moved:
+		_redraw_accum = 0.0
+		_last_radar_p2 = p2
+		_last_radar_yaw = yaw
+		_radar_canvas.queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -233,29 +249,41 @@ func _draw_radar() -> void:
 		var l_br := _world_to_radar(lr.end.x, lr.end.y, p2, px_per_m, half_ui)
 		_radar_canvas.draw_rect(Rect2(l_tl, l_br - l_tl), Color("#252d36"))
 
-	# 3. Registered Building Footprints
+	# 3. Registered Building Footprints (precomputed rotated corners)
+	var fps := CityData.get_building_footprints()
+	if _cached_fp_count != fps.size():
+		_cached_fp_count = fps.size()
+		_cached_fp_polys.clear()
+		for rec in fps:
+			var c: Vector3 = rec.get("center", rec.get("pos", Vector3.ZERO))
+			var bsz: Vector3 = rec.get("size", Vector3.ZERO)
+			if bsz.x <= 0.5 or bsz.z <= 0.5:
+				continue
+			var yaw := float(rec.get("yaw", 0.0))
+			var ca := cos(yaw)
+			var sa := sin(yaw)
+			var hx := bsz.x * 0.5
+			var hz := bsz.z * 0.5
+			var wc: Array[Vector2] = []
+			for corner: Vector2 in [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]:
+				wc.append(Vector2(c.x + corner.x * ca - corner.y * sa, c.z + corner.x * sa + corner.y * ca))
+			_cached_fp_polys.append({"cx": c.x, "cz": c.z, "pad": maxf(bsz.x, bsz.z), "corners": wc})
+
 	var col_bldg := Color(0.09, 0.12, 0.16, 0.90)
 	var col_bldg_edge := Color(0.45, 0.54, 0.64, 0.28)
-	for rec in CityData.get_building_footprints():
-		var c: Vector3 = rec.get("center", rec.get("pos", Vector3.ZERO))
-		var bsz: Vector3 = rec.get("size", Vector3.ZERO)
-		if bsz.x <= 0.5 or bsz.z <= 0.5:
+	var pts := PackedVector2Array()
+	pts.resize(5)
+	for fp in _cached_fp_polys:
+		var fcx: float = fp["cx"]
+		var fcz: float = fp["cz"]
+		var pad: float = fp["pad"]
+		if absf(fcx - p2.x) > _view_radius_m + pad or absf(fcz - p2.y) > _view_radius_m + pad:
 			continue
-		if absf(c.x - p2.x) > _view_radius_m + bsz.x and absf(c.z - p2.y) > _view_radius_m + bsz.z:
-			continue
-		var yaw := float(rec.get("yaw", 0.0))
-		var ca := cos(yaw)
-		var sa := sin(yaw)
-		var hx := bsz.x * 0.5
-		var hz := bsz.z * 0.5
-		var pts := PackedVector2Array()
-		var corners: Array[Vector2] = [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]
-		for corner in corners:
-			var wx: float = c.x + corner.x * ca - corner.y * sa
-			var wz: float = c.z + corner.x * sa + corner.y * ca
-			pts.append(_world_to_radar(wx, wz, p2, px_per_m, half_ui))
-		_radar_canvas.draw_colored_polygon(pts, col_bldg)
-		pts.append(pts[0])
+		var wc: Array[Vector2] = fp["corners"]
+		for ci in range(4):
+			pts[ci] = _world_to_radar(wc[ci].x, wc[ci].y, p2, px_per_m, half_ui)
+		pts[4] = pts[0]
+		_radar_canvas.draw_colored_polygon(pts.slice(0, 4), col_bldg)
 		_radar_canvas.draw_polyline(pts, col_bldg_edge, 0.7)
 
 	# 4. Road grid (main, secondary, Outer Cay)
@@ -349,13 +377,17 @@ func _draw_radar() -> void:
 			_radar_canvas.draw_rect(Rect2(av_ui - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), COL_IVORY)
 			_radar_canvas.draw_rect(Rect2(av_ui - Vector2(2.4, 2.4), Vector2(4.8, 4.8)), COL_SAGE)
 
-	for veh in get_tree().get_nodes_in_group("vehicles"):
-		if is_instance_valid(veh) and veh is Node3D and String(veh.get("vehicle_type")) == "boat":
-			var bp := (veh as Node3D).global_position
-			var b_ui := _world_to_radar(bp.x, bp.z, p2, px_per_m, half_ui)
-			if b_ui.x >= 4.0 and b_ui.x <= sz.x - 4.0 and b_ui.y >= 4.0 and b_ui.y <= sz.y - 4.0:
-				_radar_canvas.draw_circle(b_ui, 3.6, Color("#0c1218"))
-				_radar_canvas.draw_circle(b_ui, 2.4, Color("#63d2d8"))
+	if _boat_cache_accum >= 0.35:
+		_boat_cache_accum = 0.0
+		_cached_boats.clear()
+		for veh in get_tree().get_nodes_in_group("vehicles"):
+			if is_instance_valid(veh) and veh is Node3D and String(veh.get("vehicle_type")) == "boat":
+				_cached_boats.append((veh as Node3D).global_position)
+	for bp in _cached_boats:
+		var b_ui := _world_to_radar(bp.x, bp.z, p2, px_per_m, half_ui)
+		if b_ui.x >= 4.0 and b_ui.x <= sz.x - 4.0 and b_ui.y >= 4.0 and b_ui.y <= sz.y - 4.0:
+			_radar_canvas.draw_circle(b_ui, 3.6, Color("#0c1218"))
+			_radar_canvas.draw_circle(b_ui, 2.4, Color("#63d2d8"))
 
 	# 8. Shop icons (all 9 venues including petrol_station)
 	var font := get_theme_default_font()

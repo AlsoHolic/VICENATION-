@@ -120,6 +120,8 @@ static func build_vehicle_visual(class_id: String, color: Color) -> Dictionary:
 	chassis.add_child(smoke)
 	out["smoke_particles"] = smoke
 
+	_batch_static_chassis_meshes(chassis, body_mat, out)
+
 	return out
 
 
@@ -780,48 +782,49 @@ static func _build_wheel_assembly(radius: float, width: float, _is_moto: bool = 
 	spin.name = "Spin"
 	pivot.add_child(spin)
 
-	# Rubber tire
-	var tire_mesh := _get_cached_cyl(radius, radius, width, 20)
-	var tire_mi := MeshInstance3D.new()
-	tire_mi.mesh = tire_mesh
-	tire_mi.material_override = tire_mat
-	tire_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	tire_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	spin.add_child(tire_mi)
+	var wkey := "wheel_merged_%.3f_%.3f" % [radius, width]
+	var merged_mesh: ArrayMesh = null
+	if _shared_meshes.has(wkey):
+		merged_mesh = _shared_meshes[wkey] as ArrayMesh
+	else:
+		var st_tire := SurfaceTool.new()
+		st_tire.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var st_rim := SurfaceTool.new()
+		st_rim.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var st_dark := SurfaceTool.new()
+		st_dark.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# Alloy rim outer barrel
-	var rim_r := radius * 0.65
-	var rim_mi := MeshInstance3D.new()
-	rim_mi.mesh = _get_cached_cyl(rim_r, rim_r, width * 1.03, 18)
-	rim_mi.material_override = rim_mat
-	rim_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	spin.add_child(rim_mi)
+		var rot_z90 := Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO)
+		st_tire.append_from(_get_cached_cyl(radius, radius, width, 16), 0, rot_z90)
 
-	# Dark inner brake cavity
-	var drum_mi := MeshInstance3D.new()
-	drum_mi.mesh = _get_cached_cyl(rim_r * 0.88, rim_r * 0.88, width * 1.045, 16)
-	drum_mi.material_override = dark_mat
-	drum_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	spin.add_child(drum_mi)
+		var rim_r := radius * 0.65
+		st_rim.append_from(_get_cached_cyl(rim_r, rim_r, width * 1.03, 14), 0, rot_z90)
+		st_dark.append_from(_get_cached_cyl(rim_r * 0.88, rim_r * 0.88, width * 1.045, 12), 0, rot_z90)
 
-	# 5 alloy spokes
-	var spoke_len := rim_r * 0.88
-	for i in range(5):
-		var ang := float(i) * TAU / 5.0
-		var spoke := MeshInstance3D.new()
-		spoke.mesh = _get_cached_box(Vector3(width * 1.06, spoke_len, radius * 0.095))
-		spoke.material_override = rim_mat
-		var dir := Vector3(0.0, cos(ang), sin(ang))
-		spoke.position = dir * (spoke_len * 0.48)
-		spoke.rotation = Vector3(ang, 0.0, 0.0)
-		spin.add_child(spoke)
+		var spoke_len := rim_r * 0.88
+		var spoke_mesh := _get_cached_box(Vector3(width * 1.06, spoke_len, radius * 0.095))
+		for i in range(5):
+			var ang := float(i) * TAU / 5.0
+			var dir := Vector3(0.0, cos(ang), sin(ang))
+			var sxform := Transform3D(Basis(Vector3.RIGHT, ang), dir * (spoke_len * 0.48))
+			st_rim.append_from(spoke_mesh, 0, sxform)
 
-	# Center hub cap
-	var cap_mi := MeshInstance3D.new()
-	cap_mi.mesh = _get_cached_cyl(radius * 0.14, radius * 0.14, width * 1.09, 12)
-	cap_mi.material_override = rim_mat
-	cap_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	spin.add_child(cap_mi)
+		st_rim.append_from(_get_cached_cyl(radius * 0.14, radius * 0.14, width * 1.09, 10), 0, rot_z90)
+
+		merged_mesh = ArrayMesh.new()
+		st_tire.set_material(tire_mat)
+		st_tire.commit(merged_mesh)
+		st_rim.set_material(rim_mat)
+		st_rim.commit(merged_mesh)
+		st_dark.set_material(dark_mat)
+		st_dark.commit(merged_mesh)
+		_shared_meshes[wkey] = merged_mesh
+
+	var wheel_mi := MeshInstance3D.new()
+	wheel_mi.name = "WheelMesh"
+	wheel_mi.mesh = merged_mesh
+	wheel_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spin.add_child(wheel_mi)
 
 	return {"pivot": pivot, "spin": spin, "radius": radius}
 
@@ -1489,3 +1492,85 @@ static func _get_proc_assets() -> Node:
 		if rt != null:
 			return rt.get_node_or_null("ProcAssets")
 	return null
+
+
+static func _batch_static_chassis_meshes(chassis: Node3D, body_mat: StandardMaterial3D, out: Dictionary) -> void:
+	var protected: Dictionary = {}
+	for arr_key in ["headlights", "brakelights"]:
+		var arr: Array = out.get(arr_key, [])
+		for item in arr:
+			if item is Node:
+				protected[(item as Node).get_instance_id()] = true
+
+	var body_st := SurfaceTool.new()
+	body_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body_has_tris := false
+
+	var detail_groups: Dictionary = {} # mat_iid -> { "mat": Material, "st": SurfaceTool }
+	var to_free: Array[MeshInstance3D] = []
+
+	for child in chassis.get_children():
+		if not (child is MeshInstance3D):
+			continue
+		var mi := child as MeshInstance3D
+		if protected.has(mi.get_instance_id()):
+			continue
+		var n := mi.name
+		if (
+			n.begins_with("Headlight")
+			or n.begins_with("Brakelight")
+			or n.begins_with("Ind")
+			or n.begins_with("Siren")
+			or n.begins_with("Steering")
+			or n.begins_with("BoatHeadlight")
+		):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		var mat: Material = mi.material_override
+		if mat == null or mi.mesh == null or mi.mesh.get_surface_count() != 1:
+			continue
+		if not (mi.mesh is PrimitiveMesh):
+			# Keep custom ArrayMesh sculpted shells untouched so their normals/winding remain exact
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mat == body_mat else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		if mat == body_mat:
+			body_st.append_from(mi.mesh, 0, mi.transform)
+			body_has_tris = true
+			to_free.append(mi)
+		else:
+			var mid := mat.get_instance_id()
+			if not detail_groups.has(mid):
+				var dst := SurfaceTool.new()
+				dst.begin(Mesh.PRIMITIVE_TRIANGLES)
+				detail_groups[mid] = {"mat": mat, "st": dst}
+			var entry: Dictionary = detail_groups[mid]
+			(entry["st"] as SurfaceTool).append_from(mi.mesh, 0, mi.transform)
+			to_free.append(mi)
+
+	if body_has_tris:
+		var b_mesh := ArrayMesh.new()
+		body_st.set_material(body_mat)
+		body_st.commit(b_mesh)
+		var bmi := MeshInstance3D.new()
+		bmi.name = "MergedChassisBody"
+		bmi.mesh = b_mesh
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		chassis.add_child(bmi)
+
+	if not detail_groups.is_empty():
+		var d_mesh := ArrayMesh.new()
+		for mid_key in detail_groups.keys():
+			var entry: Dictionary = detail_groups[mid_key]
+			var dst: SurfaceTool = entry["st"]
+			dst.set_material(entry["mat"] as Material)
+			dst.commit(d_mesh)
+		var dmi := MeshInstance3D.new()
+		dmi.name = "MergedChassisDetails"
+		dmi.mesh = d_mesh
+		dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		chassis.add_child(dmi)
+
+	for old_mi in to_free:
+		chassis.remove_child(old_mi)
+		old_mi.free()
+

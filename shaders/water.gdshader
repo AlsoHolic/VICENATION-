@@ -53,22 +53,21 @@ float wave_height_at(vec2 xz, float t, float amp_scale) {
 }
 
 vec3 compute_ripple_normal(vec2 xz, float t, float amp_scale) {
-	float eps = 0.28;
-	float h0 = wave_height_at(xz, t, amp_scale);
-	float hx = wave_height_at(xz + vec2(eps, 0.0), t, amp_scale);
-	float hz = wave_height_at(xz + vec2(0.0, eps), t, amp_scale);
+	float sc = wave_height * amp_scale;
+	float c1 = cos(dot(xz, vec2(0.19, 0.13)) * wave_scale + t * 1.65) * 0.45 * wave_scale * sc;
+	float c2 = cos(dot(xz, vec2(-0.11, 0.24)) * wave_scale + t * 2.15) * 0.30 * wave_scale * sc;
+	float c3 = cos(dot(xz, vec2(0.31, -0.17)) * wave_scale + t * 2.75) * 0.17 * wave_scale * sc;
+	float c4 = cos(dot(xz, vec2(-0.27, -0.26)) * wave_scale + t * 3.30) * 0.08 * wave_scale * sc;
 
-	float dx = (hx - h0) / eps;
-	float dz = (hz - h0) / eps;
+	float dx = c1 * 0.19 + c2 * -0.11 + c3 * 0.31 + c4 * -0.27;
+	float dz = c1 * 0.13 + c2 * 0.24 + c3 * -0.17 + c4 * -0.26;
 
-	if (detail_level > 0.25) {
-		// High-frequency micro-ripple octave (skipped on Low/Web fast tier)
-		float m_eps = 0.14;
-		vec2 uv1 = xz * 0.65 + vec2(t * 0.38, t * 0.24);
-		vec2 uv2 = xz * 1.35 + vec2(-t * 0.31, t * 0.42);
-		float m0 = noise2d(uv1) * 0.65 + noise2d(uv2) * 0.35;
-		float mx = noise2d(uv1 + vec2(m_eps, 0.0)) * 0.65 + noise2d(uv2 + vec2(m_eps, 0.0)) * 0.35;
-		float mz = noise2d(uv1 + vec2(0.0, m_eps)) * 0.65 + noise2d(uv2 + vec2(0.0, m_eps)) * 0.35;
+	if (detail_level > 0.35) {
+		float m_eps = 0.16;
+		vec2 uv1 = xz * 0.72 + vec2(t * 0.38, t * 0.24);
+		float m0 = noise2d(uv1);
+		float mx = noise2d(uv1 + vec2(m_eps, 0.0));
+		float mz = noise2d(uv1 + vec2(0.0, m_eps));
 		dx += (mx - m0) * (0.28 * amp_scale * detail_level);
 		dz += (mz - m0) * (0.28 * amp_scale * detail_level);
 	}

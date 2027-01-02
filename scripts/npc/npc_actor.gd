@@ -67,6 +67,7 @@ var _strafe_sign: float = 1.0
 var _anim_name: String = "idle"
 var _anim_speed_norm: float = 0.0
 var _anim_accum: float = 0.0
+var _lod_phys_accum: float = 0.0
 var _aim_pitch: float = 0.0
 var _built: bool = false
 
@@ -422,11 +423,22 @@ func _physics_process(delta: float) -> void:
 		_update_rig_lod(delta, dist_to_player, "dead", 0.0)
 		return
 
+	# Distance-LOD AI & physics step for peaceful distant pedestrians (full 60Hz in combat or <45m)
+	var step_dt := delta
+	var is_peaceful_walk := (state == State.WALK or state == State.PATROL) and not _provoked and not is_mission_hostile
+	if is_peaceful_walk and dist_to_player > 45.0:
+		var target_interval := 0.10 if dist_to_player > 95.0 else 0.05
+		_lod_phys_accum += delta
+		if _lod_phys_accum < target_interval:
+			return
+		step_dt = minf(_lod_phys_accum, 0.12)
+		_lod_phys_accum = 0.0
+
 	match state:
 		State.HIT_REACT:
-			_hit_timer -= delta
-			velocity.x = lerpf(velocity.x, 0.0, clampf(delta * 8.0, 0.0, 1.0))
-			velocity.z = lerpf(velocity.z, 0.0, clampf(delta * 8.0, 0.0, 1.0))
+			_hit_timer -= step_dt
+			velocity.x = lerpf(velocity.x, 0.0, clampf(step_dt * 8.0, 0.0, 1.0))
+			velocity.z = lerpf(velocity.z, 0.0, clampf(step_dt * 8.0, 0.0, 1.0))
 			_anim_name = "hit_react"
 			_anim_speed_norm = 0.0
 			if _hit_timer <= 0.0:
@@ -438,20 +450,20 @@ func _physics_process(delta: float) -> void:
 				else:
 					state = State.CHASE
 		State.WALK:
-			_tick_walk(delta, p_pos)
+			_tick_walk(step_dt, p_pos)
 		State.FLEE:
-			_tick_flee(delta)
+			_tick_flee(step_dt)
 		State.PATROL:
-			_tick_patrol(delta, p_pos)
+			_tick_patrol(step_dt, p_pos)
 		State.CHASE:
-			_tick_chase(delta, p_pos)
+			_tick_chase(step_dt, p_pos)
 		State.TAKE_COVER:
-			_tick_take_cover(delta, p_pos)
+			_tick_take_cover(step_dt, p_pos)
 		State.SHOOT:
-			_tick_shoot(delta, p_pos)
+			_tick_shoot(step_dt, p_pos)
 
-	_apply_movement(delta, dist_to_player)
-	_update_rig_lod(delta, dist_to_player, _anim_name, _anim_speed_norm)
+	_apply_movement(step_dt, dist_to_player)
+	_update_rig_lod(step_dt, dist_to_player, _anim_name, _anim_speed_norm)
 
 
 func _tick_walk(delta: float, p_pos: Vector3) -> void:
@@ -885,22 +897,13 @@ func _face_direction(dir: Vector3, delta: float, turn_rate: float) -> void:
 
 func _trigger_damage_flash() -> void:
 	_flash_timer = 0.15
-	if rig == null:
-		return
-	for mat in [rig._mat_top, rig._mat_skin]:
-		if mat is StandardMaterial3D:
-			var sm := mat as StandardMaterial3D
-			sm.emission_enabled = true
-			sm.emission = Color("#ff3b2f")
-			sm.emission_energy_multiplier = 1.5
+	if rig != null and rig.has_method("set_damage_flash"):
+		rig.set_damage_flash(true)
 
 
 func _clear_damage_flash() -> void:
-	if rig == null:
-		return
-	for mat in [rig._mat_top, rig._mat_skin]:
-		if mat is StandardMaterial3D:
-			(mat as StandardMaterial3D).emission_enabled = false
+	if rig != null and rig.has_method("set_damage_flash"):
+		rig.set_damage_flash(false)
 
 
 func _spawn_cash_pickup() -> void:

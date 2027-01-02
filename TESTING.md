@@ -55,8 +55,8 @@ sha256sum builds/vice_nation.apk
 Result:
 - Exit code: **0**
 - File: `builds/vice_nation.apk` (gitignored)
-- Size: **`28,561,289` bytes** (`28M`)
-- SHA-256: **`8ff59e8d74323c3d19210fec83ca43b809c3b9a4fb4d6011c4f05643ca4d7c98`**
+- Size: **`28,569,481` bytes** (`28M`)
+- SHA-256: **`f3cfb24a41b59ebe211e6c4213b4896fc11856933c200ea3058ae5756444115b`**
 - Signature: **Verified** (`APK Signature Scheme v2: true`, `v3: true`, `Number of signers: 1`, debug keystore `androiddebugkey`)
 - Architecture: **`arm64-v8a`** (`lib/arm64-v8a/libgodot_android.so`, `lib/arm64-v8a/libc++_shared.so`)
 - Packaged contents: `AndroidManifest.xml`, `assets/scripts/**/*.gdc`, `assets/shaders/*.gdshader`, `assets/.godot/exported/.../*.scn` and `audio_bus_layout.res`
@@ -69,7 +69,7 @@ bash scripts/vercel_build.sh
 ```
 Result: **exit code 0**, `VICE NATION Web export ready: .../dist/index.html`:
 - `dist/index.html`: `5,441` bytes
-- `dist/index.pck`: `782,940` bytes
+- `dist/index.pck`: `794,012` bytes
 - `dist/index.wasm`: `32,012,415` bytes
 - `dist/index.js`: `282,807` bytes
 - `dist/.gdignore`: present (0 bytes) to isolate `dist/` from Godot scans outside Vercel.
@@ -77,3 +77,22 @@ Result: **exit code 0**, `VICE NATION Web export ready: .../dist/index.html`:
 ## 5. Untested Items
 - Physical Android handset installation, touch latency, Vulkan driver compatibility, audio output, and 60 FPS Medium performance profiling (no physical device available in remote VM).
 - Extended manual end-to-end playthrough of all 10 missions and all 3 side jobs.
+
+## 6. M7 Performance Benchmark (`1280x720` Vulkan `llvmpipe`, Before vs After)
+Note: `llvmpipe` is a CPU software rasterizer; raw `ms` values measure relative CPU/GPU load reductions rather than real Android GPU FPS.
+
+| Metric | Baseline (`3ece6a2`) | Optimized (M7) | Change |
+| --- | ---: | ---: | --- |
+| `total_nodes` | `16,374` | `9,728` | **-41%** |
+| `mesh_instances` | `11,131` | `4,485` | **-60%** |
+| `shadow_casters` | `6,661` | `1,453` | **4.6x fewer** |
+| `unique_materials` | `1,089` | `330` | **3.3x fewer** |
+| `draw` calls (day) | `2,872` | `801` | **3.6x fewer** |
+| `draw` calls (night rain) | `2,407` | `640` | **3.8x fewer** |
+| `prims` (day / night rain) | `1,328,524` / `1,194,382` | `1,028,526` / `899,460` | **-23% / -25%** |
+| `avg_ms` (day) | `1,566.5 ms` | `841.7 ms` | **1.86x faster** |
+| `max_ms` spike (day) | `8,062.6 ms` | `1,614.8 ms` | **5.0x smaller** |
+| `avg_ms` (night rain) | `3,475.3 ms` | `992.6 ms` | **3.5x faster** |
+| `max_ms` spike (night rain) | `24,485.8 ms` | `2,188.4 ms` | **11.2x smaller** |
+| `mem_static_mb` | `204.3 MB` | `176.2 MB` | **-28.1 MB** |
+| `TestRunner.tscn` | `284 PASSED, 0 FAILED` | `284 PASSED, 0 FAILED` | 0 regressions |

@@ -39,7 +39,7 @@ float fbm_clouds(vec2 p) {
 	float v = 0.0;
 	float amp = 0.5;
 	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 3; i++) {
 		v += amp * noise2d(p);
 		p = rot * p * 2.05 + vec2(13.7, 7.3);
 		amp *= 0.5;
@@ -148,24 +148,24 @@ void sky() {
 		}
 	}
 
-	// Drifting tropical coastal clouds
+	// Drifting tropical coastal clouds (optimized 3-octave FBM + cheap directional self-shade)
 	float eff_cov = clamp(mix(cloud_coverage, 0.92, storminess), 0.0, 1.0);
 	if (dir.y > 0.008 && eff_cov > 0.02) {
 		vec2 cuv = dir.xz / (dir.y + 0.19);
 		vec2 drift = vec2(TIME * 0.0085, TIME * 0.0042);
 		float n_base = fbm_clouds(cuv * 0.36 + drift);
-		float n_detail = fbm_clouds(cuv * 0.95 - drift * 1.35 + vec2(4.2, 9.1));
-		float n_cloud = mix(n_base, n_detail, 0.28);
+		float n_detail = noise2d(cuv * 1.15 - drift * 1.35 + vec2(4.2, 9.1));
+		float n_cloud = mix(n_base, n_detail, 0.24);
 
 		float thresh_low = mix(0.76, 0.24, eff_cov);
 		float thresh_high = thresh_low + 0.24;
 		float cloud_mask = smoothstep(thresh_low, thresh_high, n_cloud);
 		cloud_mask *= smoothstep(0.008, 0.14, dir.y);
 
-		// Directional sun-lit top vs shadowed underside
-		vec2 sun_off = normalize(sdir.xz + vec2(0.0001)) * 0.08;
-		float n_lit = fbm_clouds((cuv + sun_off) * 0.36 + drift);
-		float self_shade = clamp(0.55 + (n_cloud - n_lit) * 3.2, 0.15, 1.0);
+		// Fast single-octave sun-lit top vs shadowed underside
+		vec2 sun_off = normalize(sdir.xz + vec2(0.0001)) * 0.09;
+		float n_lit = noise2d((cuv + sun_off) * 0.36 + drift);
+		float self_shade = clamp(0.58 + (n_base - n_lit) * 2.4 + (1.0 - cloud_mask) * 0.15, 0.18, 1.0);
 
 		vec3 cloud_lit = mix(vec3(0.14, 0.18, 0.28), vec3(1.04, 1.01, 0.97), day_w);
 		cloud_lit = mix(cloud_lit, vec3(1.18, 0.62, 0.34), sunset_w * 0.85);

@@ -97,6 +97,11 @@ var _indicator_blink_t: float = 0.0
 var _horn_cooldown: float = 0.0
 var _entry_cooldown: float = 0.0
 var _fuel_warned: bool = false
+var _surf_cache_accum: float = 0.25
+var _cached_surf: String = "road"
+var _light_lod_accum: float = 0.2
+var _vis_lod_accum: float = 0.0
+var _spot_lod_on: bool = false
 var _built: bool = false
 
 
@@ -290,7 +295,28 @@ func _physics_process(delta: float) -> void:
 		handbrake = bool(ai_inp.z > 0.5)
 
 	_simulate_vehicle(dt, throttle, steer, handbrake, player_driving)
-	_update_visuals(dt, throttle, steer, handbrake)
+	var dist_sq := 0.0
+	if not player_driving and GameState != null:
+		dist_sq = global_position.distance_squared_to(GameState.get_world_player_pos())
+	if player_driving or dist_sq < 65.0 * 65.0:
+		_update_visuals(dt, throttle, steer, handbrake)
+	else:
+		_vis_lod_accum += dt
+		if _vis_lod_accum >= 0.06:
+			_update_visuals(_vis_lod_accum, throttle, steer, handbrake)
+			_vis_lod_accum = 0.0
+
+	_light_lod_accum += dt
+	if _light_lod_accum >= 0.25 or player_driving:
+		_light_lod_accum = 0.0
+		var allow_spot := lights_on and (player_driving or dist_sq <= 55.0 * 55.0)
+		if allow_spot != _spot_lod_on:
+			_spot_lod_on = allow_spot
+			var spots: Array = _visual.get("headlight_spots", [])
+			for sp in spots:
+				if is_instance_valid(sp) and sp is SpotLight3D:
+					(sp as SpotLight3D).visible = _spot_lod_on
+
 	_update_siren(dt)
 
 
@@ -354,8 +380,12 @@ func _simulate_vehicle(dt: float, throttle: float, steer: float, handbrake: bool
 	var brake_pwr := float(_spec.get("brake", 26.0))
 	var base_grip := float(_spec.get("grip", 0.92))
 
-	# Surface and weather grip multipliers
-	var surf := CityData.get_surface_type(global_position.x, global_position.z)
+	# Surface and weather grip multipliers (cached for AI traffic)
+	_surf_cache_accum += dt
+	if player_driving or _surf_cache_accum >= 0.25:
+		_surf_cache_accum = 0.0
+		_cached_surf = CityData.get_surface_type(global_position.x, global_position.z)
+	var surf := _cached_surf
 	var surf_grip := 1.0
 	var surf_drag := 0.55
 	match surf:
@@ -1030,10 +1060,13 @@ func _apply_lights_visual() -> void:
 	if hl_mat != null:
 		hl_mat.emission_enabled = lights_on
 		hl_mat.emission_energy_multiplier = 2.6 if lights_on else 0.0
+	var is_player_drv := is_instance_valid(driver) and (driver == GameState.player_ref or driver.is_in_group("player"))
+	var near_player := is_player_drv or (GameState != null and is_inside_tree() and global_position.distance_squared_to(GameState.get_world_player_pos()) <= 55.0 * 55.0)
+	_spot_lod_on = lights_on and near_player
 	var spots: Array = _visual.get("headlight_spots", [])
 	for sp in spots:
 		if is_instance_valid(sp) and sp is SpotLight3D:
-			(sp as SpotLight3D).visible = lights_on
+			(sp as SpotLight3D).visible = _spot_lod_on
 
 
 func _apply_brakelight_visual(braking: bool) -> void:
